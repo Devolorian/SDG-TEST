@@ -7,6 +7,7 @@ Never touches a real Snowflake account.
 """
 import shutil
 import warnings
+from collections import Counter
 
 import pytest
 
@@ -379,6 +380,43 @@ def test_wrong_value_loaded_then_corrected_file_for_the_same_month(vault):
     assert overlaps == [(0,)]
     touched = vault.query("SELECT CUSTOMER_KEY, VALID_FROM = '2026-01-01', CREATED_AT < UPDATED_AT FROM SDG_DEV.MART.DIM_CUSTOMER WHERE RUN_ID = 'run_3'")
     assert touched == [(int(key), True, True)]  # the correction changed this one row and kept its CREATED_AT
+
+
+@needs_dbt
+def test_one_load_time_per_run_whatever_file_comes_first(vault):
+    """Files load in parallel. The vault must not show which one was first, and a corrected file must count as later."""
+    dec = sample(DEC)
+    vault.load_order.reverse()
+    vault.deliver(dec)
+    vault.run(DEC)
+
+    def times(table):
+        return [t for (t,) in vault.query(f"SELECT DISTINCT LOAD_DATETIME FROM SDG_DEV.RAW_VAULT.{table} ORDER BY 1")]
+
+    run_time = "SELECT LOADED_AT FROM SDG_DEV.CONTROL.PIPELINE_RUN WHERE RUN_ID = 'run_1'"
+    first = vault.query(run_time)[0][0]
+    tables = [t for (t,) in vault.query("SELECT TABLE_NAME FROM SDG_DEV.INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'RAW_VAULT'") if t != "REF_SOURCE"]
+    assert {t: times(t) for t in tables} == {t: [first] for t in tables}
+    # At equal times AutomateDV takes the first RECORD_SOURCE in the alphabet among the files that have the key.
+    for hub in {h for e in META.entities.values() for h in e["vault"]["hubs"]}:
+        columns = {n: e["vault"]["hubs"][hub] for n, e in META.entities.items() if hub in e["vault"]["hubs"]}
+        expected = {}
+        for name in sorted(columns, reverse=True):
+            held = [dec[name][0].index(c) for c in columns[name]]
+            expected |= {tuple(int(r[i]) for i in held): f"TPCH.{name.upper()}" for r in dec[name][1:]}
+        found = vault.query(f"SELECT RECORD_SOURCE, COUNT(*) FROM SDG_DEV.RAW_VAULT.HUB_{hub} GROUP BY 1")
+        assert dict(found) == Counter(expected.values()), hub
+
+    # The load task of one table is cleared in Airflow after its file was corrected: same run, but a later time.
+    dec.set("region", 1, "r_comment", "corrected")
+    (vault.landing / DEC / "region.csv").write_text(dec.text("region"), encoding="utf-8")
+    for step in ("region/load.sql", "mark_loaded.sql"):
+        vault._sql(step, DEC, "run_1")
+    vault.dbt(DEC, "run_1")
+    second = vault.query(run_time)[0][0]
+    assert second > first
+    assert times("SAT_REGION") == [first, second]
+    assert times("HUB_REGION") == times("SAT_NATION") == [first]
 
 
 @needs_dbt

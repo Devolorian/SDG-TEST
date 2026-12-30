@@ -21,3 +21,9 @@ sources:
         description: "Commercial regions"
       - name: SUPPLIER
         description: "Suppliers with their country and account balance"
+  - name: control
+    database: "{{ target.database }}"
+    schema: CONTROL
+    tables:
+      - name: PIPELINE_RUN
+        description: "One row per pipeline run. LOADED_AT is the load time of everything the run adds to the vault"

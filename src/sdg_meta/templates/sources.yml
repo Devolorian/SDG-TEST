@@ -9,4 +9,10 @@ sources:
 [% for e in entities if e.source.system == system %]      - name: [[ e.target.table ]]
         description: [[ e.description | tojson ]]
 [% endfor %]
-[% endfor -%]
+[% endfor %]
+  - name: [[ schemas.control | lower ]]
+    database: "{{ target.database }}"
+    schema: [[ schemas.control ]]
+    tables:
+      - name: PIPELINE_RUN
+        description: "One row per pipeline run. LOADED_AT is the load time of everything the run adds to the vault"

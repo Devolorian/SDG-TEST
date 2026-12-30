@@ -38,6 +38,7 @@ flowchart LR
 - **RAW is text, types come later.** The January files write `2091.2` where December has `2091.20`. Casting before hashing keeps these equal, so the second load finds the 11 real changes and no false ones.
 - **History starts on the first day of the period**, not on the day of the run (`EFFECTIVE_FROM`).
 - **Hubs collect keys from every table that has them.** `hub_nation` reads nation, customer and supplier, so no table has to be loaded first.
+- **One load time per run.** `LOAD_DATETIME` is the moment the run's files had all passed their checks (`LOADED_AT` in `CONTROL.PIPELINE_RUN`), the same for every row the run adds. The files load in parallel, so with a time per file the `RECORD_SOURCE` of a hub would depend on which file came first. At equal times AutomateDV takes the first `RECORD_SOURCE` in the alphabet: a country new in January gets `TPCH.CUSTOMER` if a customer has it. A repeated run, or a load task cleared inside a run, always gets a later time. RAW keeps the time of each file in `_LOADED_AT`.
 - **Other tables' keys stay in the satellites.** `sat_customer` keeps `C_NATIONKEY`, which dates a customer's move to another country without an extra object.
 
 **Changing a source key** changes every hub and link hash, so it needs a full reload. A vault loaded before `SOURCE_KEY` existed must be dropped too; the `not_null` tests on the hubs stop the run otherwise.

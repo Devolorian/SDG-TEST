@@ -133,7 +133,7 @@ def test_second_source_may_use_the_same_table_name(project):
     assert "CREATE SCHEMA IF NOT EXISTS SDG_DEV.RAW_CRM;" in files["generated/sql/crm_load/setup.sql"]
     assert "source('raw_crm', 'CUSTOMER')" in files["dbt/models/generated/staging/base_crm_customer.sql"]
     sources = yaml.safe_load(files["dbt/models/generated/staging/_sources.yml"])["sources"]
-    assert [(s["schema"], len(s["tables"])) for s in sources] == [("RAW_CRM", 1), ("RAW_TPCH", 8)]
+    assert [(s["schema"], len(s["tables"])) for s in sources] == [("RAW_CRM", 1), ("RAW_TPCH", 8), ("CONTROL", 1)]
     # Both feed one hub, and the source key keeps customer 1 of each system apart.
     hub = files["dbt/models/generated/raw_vault/hub_customer.sql"]
     assert 'src_nk=["SOURCE_KEY", "CUSTOMER_KEY"]' in hub and '"stg_crm_customer"' in hub and '"stg_customer"' in hub

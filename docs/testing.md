@@ -30,6 +30,8 @@ It reads `landing/YYYYMM_sample.zip` (or the folder in `SDG_SAMPLES`), and the m
 | Receipt before shipment, key gone from a master table | Warning in `CHECK_RESULT`, the run continues |
 | Connection lost during a load | The period's previous rows stay; a repeated run gives no duplicates |
 | Line amounts that do not add up to the order's total | A dbt test stops the run after the mart; a corrected file repairs it |
+| Files loaded in another order | The vault is the same: one load time per run, and `RECORD_SOURCE` does not depend on the order |
+| Load task cleared for a corrected file inside a run | Its new versions get a later load time than the first ones |
 | Transform interrupted | A repeated run finishes it; the next month is refused until then |
 | Any failure after the run was recorded | Its status in `PIPELINE_RUN` is `FAILED`; the month can be repeated, the next one is refused |
 | Older month, or a month skipped | `guard_period_order` refuses it |

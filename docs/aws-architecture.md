@@ -74,7 +74,7 @@ An account administrator creates the storage integration once. Its IAM role can 
 ```mermaid
 flowchart BT
   la[RAW_TPCH_RW, CONTROL_RW] --> loader[SDG_LOADER<br/>Airflow load]
-  ta[RAW_TPCH_R, VAULT_RW, PERSONAL_DATA_RW, MART_RW] --> tr[SDG_TRANSFORMER<br/>dbt]
+  ta[RAW_TPCH_R, CONTROL_R, VAULT_RW, PERSONAL_DATA_RW, MART_RW] --> tr[SDG_TRANSFORMER<br/>dbt]
   aa[MART_R] --> analyst[SDG_ANALYST<br/>BI and analysts]
   deploy[SDG_DEPLOY<br/>CI/CD: owns databases, schemas, stages]
   loader --> sys[SYSADMIN<br/>people only]

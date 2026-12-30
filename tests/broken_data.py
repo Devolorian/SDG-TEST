@@ -108,6 +108,7 @@ class Pipeline:
     def __init__(self, cursor, landing: Path, dbt=None):
         self.cur, self.landing, self.dbt, self.runs = cursor, landing, dbt, 0
         self.crash_in_load: str | None = None  # entity whose COPY dies, like a lost connection
+        self.load_order = list(META.entities)  # Airflow loads in parallel, so any order can happen
 
     def deliver(self, files: Files) -> None:
         files.write(self.landing)
@@ -144,8 +145,8 @@ class Pipeline:
             raise Stopped({"start.unpack_archive": f"{type(err).__name__}: {err}"}) from err
 
         failures, loaded = {}, set()
-        for name, entity in entities.items():
-            step = "check_file"
+        for name in self.load_order:
+            entity, step = entities[name], "check_file"
             try:
                 check_source_file(str(self.landing / paths[name]), [c["name"] for c in entity["columns"]], ",", '"', "UTF8")
                 step = "upload"
