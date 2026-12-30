@@ -31,7 +31,7 @@ def stopped(pipeline, files) -> dict[str, str]:
     pipeline.deliver(files)
     with pytest.raises(Stopped) as err:
         pipeline.run(files.period)
-    assert "SUCCESS" not in pipeline.status(files.period)
+    assert set(pipeline.status(files.period)) == {"FAILED"}
     return err.value.failures
 
 
@@ -196,7 +196,7 @@ def test_connection_lost_during_load_keeps_the_loaded_rows(pipeline):
     pipeline.run(JAN)
     for name in files.tables:
         assert raw_rows(pipeline, name.upper(), JAN) == len(files[name]) - 1
-    assert pipeline.status(JAN) == ["SUCCESS", "RUNNING", "SUCCESS"]
+    assert pipeline.status(JAN) == ["SUCCESS", "FAILED", "SUCCESS"]
 
 
 def test_corrected_file_after_a_failed_run(pipeline):
@@ -207,6 +207,33 @@ def test_corrected_file_after_a_failed_run(pipeline):
     pipeline.run(JAN)
     assert raw_rows(pipeline, "CUSTOMER", JAN) == len(sample(JAN)["customer"]) - 1
     assert pipeline.findings().keys() <= {"lineitem.received_after_shipped"}
+
+
+def test_run_that_failed_before_the_vault_does_not_count_as_loaded(pipeline):
+    pipeline.deliver(sample(DEC))
+    pipeline.run(DEC)
+    broken = sample(JAN)
+    broken.set("customer", 1, "c_nationkey", "999")
+    stopped(pipeline, broken)
+    with pytest.raises(Stopped, match="guard_period_order"):
+        pipeline.run("202602")
+    assert pipeline.query("SELECT STATUS, LOADED_AT FROM SDG_DEV.CONTROL.PIPELINE_RUN WHERE PERIOD = '202601'") == [("FAILED", None)]
+    assert pipeline.status("202602") == []  # a refused period is not recorded
+    pipeline.run(DEC)  # January has not reached the vault, so December is still the latest month there
+    pipeline.deliver(sample(JAN))
+    pipeline.run(JAN)
+    assert pipeline.status(JAN) == ["FAILED", "SUCCESS"]
+
+
+def test_control_table_from_an_older_version_gets_the_new_column(pipeline):
+    pipeline.deliver(sample(DEC))
+    pipeline.run(DEC)
+    pipeline.query("ALTER TABLE SDG_DEV.CONTROL.PIPELINE_RUN DROP COLUMN LOADED_AT")
+    pipeline.deliver(sample(JAN))
+    pipeline.run(JAN)
+    assert pipeline.status(DEC) + pipeline.status(JAN) == ["SUCCESS", "SUCCESS"]
+    with pytest.raises(Stopped, match="guard_period_order"):
+        pipeline.run(DEC)
 
 
 def test_older_period_after_a_newer_one_is_refused(pipeline):
@@ -227,6 +254,7 @@ def test_month_cannot_be_skipped(pipeline):
 def test_next_month_waits_until_the_previous_one_is_finished(pipeline):
     pipeline.deliver(sample(DEC))
     pipeline.run(DEC, transform=False)  # data loaded, vault not built
+    assert pipeline.status(DEC) == ["FAILED"]
     pipeline.deliver(sample(JAN))
     with pytest.raises(Stopped, match="guard_period_order"):
         pipeline.run(JAN)
@@ -308,7 +336,10 @@ def test_transform_interrupted_halfway_then_repeated(vault):
     vault.dbt = dies_after_customer
     with pytest.raises(Stopped, match="worker killed"):
         vault.run(JAN)
-    assert vault.status(JAN) == ["LOADED"]
+    assert vault.status(JAN) == ["FAILED"]
+    for refused in (DEC, "202602"):  # the vault may hold a part of January already
+        with pytest.raises(Stopped, match="guard_period_order"):
+            vault.run(refused)
     vault.dbt = vault.server.dbt
     vault.run(JAN)
     assert satellites(vault) == expected_satellites(dec, jan)
@@ -320,7 +351,7 @@ def test_wrong_line_price_stops_after_the_mart_and_is_repaired(vault):
     dec, wrong = sample(DEC), sample(DEC)
     wrong.set("lineitem", 1, "l_extendedprice", "1.00")
     assert "sales_match_order_totals" in stopped(vault, wrong)["transform"]
-    assert vault.status(DEC) == ["LOADED"]
+    assert vault.status(DEC) == ["FAILED"]
     vault.deliver(sample(JAN))
     with pytest.raises(Stopped, match="guard_period_order"):
         vault.run(JAN)

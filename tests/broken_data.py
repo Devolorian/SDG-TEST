@@ -125,11 +125,18 @@ class Pipeline:
 
     def run(self, period: str, transform=True) -> None:
         self.runs += 1
-        run_id, entities = f"run_{self.runs}", META.entities
+        run_id = f"run_{self.runs}"
         self._sql("setup.sql", period, run_id)
         if not all(self._sql("guard_period_order.sql", period, run_id)):
             raise Stopped({"start.guard_period_order": "older period"})
         self._sql("open_run.sql", period, run_id)
+        try:
+            self._load(period, run_id, transform)
+        finally:
+            self._sql("record_failure.sql", period, run_id)
+
+    def _load(self, period: str, run_id: str, transform: bool) -> None:
+        entities = META.entities
         paths = {n: e["source"]["path"].replace("{period}", period) for n, e in entities.items()}
         try:
             unpack_archive(str(self.landing), f"{period}_sample.zip", list(paths.values()))

@@ -225,6 +225,7 @@ def render(meta: Metadata, env_name: str) -> dict[str, str]:
             put(f"generated/sql/{pname}/{name}.sql", f"{name}.sql", source, **ctx)
         put(f"generated/sql/{pname}/mark_loaded.sql", "set_status.sql", source, status="LOADED", **ctx)
         put(f"generated/sql/{pname}/close_run.sql", "set_status.sql", source, status="SUCCESS", **ctx)
+        put(f"generated/sql/{pname}/record_failure.sql", "set_status.sql", source, status="FAILED", **ctx)
 
         items, manifest = [], []
         for e in entities:

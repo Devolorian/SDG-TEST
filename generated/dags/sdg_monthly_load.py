@@ -228,8 +228,11 @@ with DAG(
     )
 
     close_run = SQLExecuteQueryOperator(task_id="close_run", sql="sdg_monthly_load/close_run.sql", **SQL)
+    # A teardown runs whatever happened before it and does not count for the state of the DAG run, so a failed run stays failed.
+    # It changes nothing after a successful run, or when the guard refused the period and no run was recorded.
+    record_failure = SQLExecuteQueryOperator(task_id="record_failure", sql="sdg_monthly_load/record_failure.sql", **SQL).as_teardown()
 
-    start >> [ingest_customer, ingest_lineitem, ingest_nation, ingest_orders, ingest_part, ingest_partsupp, ingest_region, ingest_supplier] >> mark_loaded >> transform >> close_run
+    start >> [ingest_customer, ingest_lineitem, ingest_nation, ingest_orders, ingest_part, ingest_partsupp, ingest_region, ingest_supplier] >> mark_loaded >> transform >> close_run >> record_failure
     # A foreign key check waits for the parent's load; "depends_on" waits for the parent's checks before loading
     load_nation >> checks_customer
     load_orders >> checks_lineitem

@@ -109,8 +109,11 @@ with DAG(
     )
 
     close_run = SQLExecuteQueryOperator(task_id="close_run", sql="[[ pipeline.pipeline ]]/close_run.sql", **SQL)
+    # A teardown runs whatever happened before it and does not count for the state of the DAG run, so a failed run stays failed.
+    # It changes nothing after a successful run, or when the guard refused the period and no run was recorded.
+    record_failure = SQLExecuteQueryOperator(task_id="record_failure", sql="[[ pipeline.pipeline ]]/record_failure.sql", **SQL).as_teardown()
 
-    start >> [[ "[" ~ (items | map(attribute="entity.entity") | map("prefix", "ingest_") | join(", ")) ~ "]" ]] >> mark_loaded >> transform >> close_run
+    start >> [[ "[" ~ (items | map(attribute="entity.entity") | map("prefix", "ingest_") | join(", ")) ~ "]" ]] >> mark_loaded >> transform >> close_run >> record_failure
 [% if order %]
     # A foreign key check waits for the parent's load; "depends_on" waits for the parent's checks before loading
 [% for parent, child, kind in order %]    [[ "load_" ~ parent ~ " >> checks_" ~ child if kind == "check" else "gate_" ~ parent ~ " >> load_" ~ child ]]

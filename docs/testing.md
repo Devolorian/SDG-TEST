@@ -3,7 +3,7 @@
 ## What was tested
 
 - `pytest`: 30 kinds of metadata mistakes, personal columns staying in their own schema, a second source with the same table name, new and disabled tables, environments, scheduling, file checks.
-- Airflow 3.4.1 with Cosmos 1.16.1 reads the DAG: 144 tasks, no import errors.
+- Airflow 3.4.1 with Cosmos 1.16.1 reads the DAG: 145 tasks, no import errors. The runs below had 144, before `record_failure` was added.
 - `tests/emulator_run.py` runs 202512, 202601 and 202601 again on fakesnow, a local Snowflake emulator, with dbt 1.12.8 and AutomateDV 0.12.0. All 22 vault tables, the Business Vault and the mart match the expected row counts, and 182 dbt tests pass in each run. The repeated run leaves every mart row identical, `UPDATED_AT` included. Net sales, sales with tax, supply cost and stock value equal the same sums calculated from the CSV files alone.
 - On the real Snowflake account (2026-12-30), the DAG ran in local Airflow for 202512, 202601 and 202601 again, starting from empty schemas. This was the version before the growing tables became incremental (see [Growth](growth.md)). All 144 tasks passed on the first try each time, in about 2 minutes per run. The row counts and sales amounts match the emulator. The repeated run changed none of the 47 tables, apart from the load time and run ID in `RAW_TPCH`. The only warning is in the source data: 12 January order lines were received before they were shipped. Every table has its comment, and so does every column in the Business Vault and the mart.
 - The version with incremental tables then repeated 202601 on that account: all 144 tasks passed, and all 48 compared objects, the mart's `CREATED_AT`, `UPDATED_AT` and `RUN_ID` included, stayed identical (in `RAW_TPCH` apart from the load time and run ID). It then loaded 202512 and 202601 from empty schemas, in 1 min 49 s and 2 min 11 s: all 144 tasks passed on the first try in both runs, and the row counts and sales amounts match the expected values.
@@ -31,6 +31,7 @@ It reads `landing/YYYYMM_sample.zip` (or the folder in `SDG_SAMPLES`), and the m
 | Connection lost during a load | The period's previous rows stay; a repeated run gives no duplicates |
 | Line amounts that do not add up to the order's total | A dbt test stops the run after the mart; a corrected file repairs it |
 | Transform interrupted | A repeated run finishes it; the next month is refused until then |
+| Any failure after the run was recorded | Its status in `PIPELINE_RUN` is `FAILED`; the month can be repeated, the next one is refused |
 | Older month, or a month skipped | `guard_period_order` refuses it |
 | Personal data of one customer erased | It is gone from `RAW_TPCH`, the satellite and the dimension; sales and account history do not change |
 | Late or corrected orders, lines, customers, parts and stock; the same month again | The incremental tables equal a full rebuild, technical columns included |
