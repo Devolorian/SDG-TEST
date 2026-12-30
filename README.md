@@ -137,11 +137,6 @@ Not detected: a wrong but well-formed value that no rule covers, such as a custo
 - `pytest`: 19 kinds of metadata mistakes, new and disabled tables, environments, scheduling, file checks.
 - Airflow 3.4.1 with Cosmos 1.16.1 reads the DAG: 118 tasks, no import errors.
 - `tests/emulator_run.py` runs 202512, 202601 and 202601 again on fakesnow, a local Snowflake emulator, with dbt 1.12.8 and AutomateDV 0.12.0. All 20 vault tables, the Business Vault and the mart match the expected row counts, and 102 dbt tests pass in each run. Net sales, sales with tax, supply cost and stock value equal the same sums calculated from the CSV files alone.
+- On the real Snowflake account (2026-12-30), the DAG ran in local Airflow for 202512, 202601 and 202601 again. All 118 tasks passed on the first try each time, the row counts and sales amounts match the emulator, and the repeated run changed nothing. Every table and column in the Business Vault and the mart has its comment.
 
-- On the real Snowflake account (2026-12-30), the customer flow with nation and region: 202512, 202601 and 202601 again, through the Snowflake connector. `COPY INTO`, the checks, 6 staging views, 8 vault tables and `MART.DIM_CUSTOMER` give the expected rows: 20 customer versions, then 25, then still 25.
-
-In that run the generated SQL and the SQL compiled by dbt were sent through the connector, and the CSV files were written to the stage with SQL. Not tested yet on Snowflake: dbt signing in by itself, the `PUT` upload, a DAG run in Airflow, and the other five tables.
-
-The 13 Business Vault and mart models also ran on the real account the same day, on a sample of 5 real orders with their 25 lines, in separate schemas that were dropped afterwards. The hubs, links and satellites under them were filled directly for that test. Amounts, part versions and stock value matched the files.
-
-`SDG_DEV` was cleared after that check. To start again from December later, drop the schemas `RAW`, `STAGING`, `RAW_VAULT`, `BUSINESS_VAULT`, `MART` and `CONTROL`: the order guard stops an older period after a newer one.
+To start again from December, drop the schemas `RAW`, `STAGING`, `RAW_VAULT`, `BUSINESS_VAULT`, `MART` and `CONTROL`: the order guard stops an older period after a newer one.
