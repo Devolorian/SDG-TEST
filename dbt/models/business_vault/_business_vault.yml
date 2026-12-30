@@ -1,0 +1,143 @@
+version: 2
+
+# dbt writes these descriptions to Snowflake as table and column comments (persist_docs).
+models:
+  - name: as_of_month
+    description: Months from the first delivery to the one being loaded
+    columns:
+      - name: AS_OF_DATE
+        description: First day of the month
+        data_tests: [unique, not_null]
+
+  - name: pit_customer
+    description: "Point-in-time table: the customer satellite row in force in each delivered month"
+    data_tests:
+      - {dbt_utils.unique_combination_of_columns: {arguments: {combination_of_columns: [HK_CUSTOMER, AS_OF_DATE]}}}
+    columns:
+      - name: HK_CUSTOMER
+        description: Hash key of the customer
+        data_tests: [not_null]
+      - name: AS_OF_DATE
+        description: First day of the month looked at
+        data_tests: [not_null]
+      - name: EFFECTIVE_FROM
+        description: "Start of the satellite row in force, part of the satellite key"
+        data_tests: [not_null]
+      - name: LOAD_DATETIME
+        description: "Load time of the satellite row in force (UTC), part of the satellite key"
+        data_tests: [not_null]
+
+  - name: pit_supplier
+    description: "Point-in-time table: the supplier satellite row in force in each delivered month"
+    data_tests:
+      - {dbt_utils.unique_combination_of_columns: {arguments: {combination_of_columns: [HK_SUPPLIER, AS_OF_DATE]}}}
+    columns:
+      - name: HK_SUPPLIER
+        description: Hash key of the supplier
+        data_tests: [not_null]
+      - name: AS_OF_DATE
+        description: First day of the month looked at
+        data_tests: [not_null]
+      - name: EFFECTIVE_FROM
+        description: "Start of the satellite row in force, part of the satellite key"
+        data_tests: [not_null]
+      - name: LOAD_DATETIME
+        description: "Load time of the satellite row in force (UTC), part of the satellite key"
+        data_tests: [not_null]
+
+  - name: pit_part
+    description: "Point-in-time table: the part satellite row in force in each delivered month"
+    data_tests:
+      - {dbt_utils.unique_combination_of_columns: {arguments: {combination_of_columns: [HK_PART, AS_OF_DATE]}}}
+    columns:
+      - name: HK_PART
+        description: Hash key of the part
+        data_tests: [not_null]
+      - name: AS_OF_DATE
+        description: First day of the month looked at
+        data_tests: [not_null]
+      - name: EFFECTIVE_FROM
+        description: "Start of the satellite row in force, part of the satellite key"
+        data_tests: [not_null]
+      - name: LOAD_DATETIME
+        description: "Load time of the satellite row in force (UTC), part of the satellite key"
+        data_tests: [not_null]
+
+  - name: pit_part_supplier
+    description: "Point-in-time table: the part and supplier pair satellite row in force in each delivered month"
+    data_tests:
+      - {dbt_utils.unique_combination_of_columns: {arguments: {combination_of_columns: [LK_PART_SUPPLIER, AS_OF_DATE]}}}
+    columns:
+      - name: LK_PART_SUPPLIER
+        description: Hash key of the part and supplier pair
+        data_tests: [not_null]
+      - name: AS_OF_DATE
+        description: First day of the month looked at
+        data_tests: [not_null]
+      - name: EFFECTIVE_FROM
+        description: "Start of the satellite row in force, part of the satellite key"
+        data_tests: [not_null]
+      - name: LOAD_DATETIME
+        description: "Load time of the satellite row in force (UTC), part of the satellite key"
+        data_tests: [not_null]
+
+  - name: nation_current
+    description: "Countries with their region, latest names"
+    columns:
+      - name: NATION_KEY
+        description: Country number in the source
+        data_tests: [unique, not_null]
+      - name: COUNTRY
+        description: Country name
+        data_tests: [not_null]
+      - name: REGION
+        description: Region name
+        data_tests: [not_null]
+
+  - name: bsat_order_line
+    description: "Business satellite of the order line: amounts, lateness and the date anomaly, for the latest version of each line"
+    data_tests:
+      - {dbt_utils.unique_combination_of_columns: {arguments: {combination_of_columns: [HK_ORDER, LINE_NUMBER]}}}
+    columns:
+      - name: LK_ORDER_LINE
+        description: Hash key of the order line link
+        data_tests: [unique, not_null]
+      - name: HK_ORDER
+        description: Hash key of the order
+        data_tests: [not_null]
+      - name: HK_PART
+        description: Hash key of the part
+        data_tests: [not_null]
+      - name: HK_SUPPLIER
+        description: Hash key of the supplier
+        data_tests: [not_null]
+      - name: LINE_NUMBER
+        description: Number of the line in the order
+        data_tests: [not_null]
+      - name: GROSS_AMOUNT
+        description: Price of the line before discount and tax
+        data_tests: [not_null]
+      - name: DISCOUNT_AMOUNT
+        description: Discount in money
+        data_tests: [not_null]
+      - name: NET_AMOUNT
+        description: "Revenue: gross amount minus discount, without tax"
+        data_tests: [not_null]
+      - name: TAX_AMOUNT
+        description: Tax on the net amount
+        data_tests: [not_null]
+      - name: TOTAL_AMOUNT
+        description: "Net amount plus tax, not rounded; per order it rounds to the total the source gives"
+        data_tests: [not_null]
+      - name: IS_LATE
+        description: True if the line arrived after the promised date
+        data_tests: [not_null]
+      - name: HAS_DATE_ANOMALY
+        description: True if the source says the line arrived before it was shipped
+        data_tests: [not_null]
+      - name: EFFECTIVE_FROM
+        description: "Start of the satellite row used, part of its key"
+        data_tests: [not_null]
+      - name: LOAD_DATETIME
+        description: "Load time of the satellite row used (UTC), part of its key"
+        data_tests: [not_null]

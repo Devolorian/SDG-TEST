@@ -10,7 +10,9 @@ metadata/schema/*.json       the rules the YAML files must follow
 src/sdg_meta/                loader (checks), render (generator), templates, runtime (Python steps of the DAG)
 generated/                   built: DAG, SQL, ingestion configuration, dbt profile
 dbt/models/generated/        built: staging and Raw Vault models
-dbt/models/mart/             written by hand: dimensional models (business logic)
+dbt/models/business_vault/   written by hand: point-in-time tables and calculated amounts
+dbt/models/mart/             written by hand: dimensional models
+dbt/tests/                   written by hand: checks that compare several models
 ```
 
 Never edit the two generated folders. They are kept in Git so that a review shows what a metadata change does.
@@ -38,12 +40,29 @@ Run `sdg_monthly_load` with `{"period": "202512"}`, then `{"period": "202601"}`.
 
 1. `start`: create shared objects, stop if a newer period is already loaded, record the run, unpack `<period>_sample.zip`.
 2. `ingest_<entity>`, in parallel: check the file header, upload, load to RAW, run the checks, stop on a failed check. A foreign key check waits for the parent table's load.
-3. `transform`: one Airflow task per dbt model, through Cosmos.
+3. `transform`: one Airflow task per dbt model, through Cosmos, followed by its tests. A failed test stops the models that depend on it. A test that compares two models is a task of its own.
 4. `close_run`: mark the run as successful.
 
 `CONTROL.PIPELINE_RUN`, `LOAD_LOG` and `CHECK_RESULT` hold the status, row counts and check results of every run. If a run fails, its status stays `RUNNING` or `LOADED`; Airflow shows the failed task.
 
 The DAG reads `dbt/target/manifest.json`, so run `dbt deps` and `dbt parse` after each build. `SDG_PROJECT_HOME` and `DBT_EXECUTABLE` tell the DAG where the project and dbt are.
+
+## Business Vault and mart
+
+| Model | One row per |
+| --- | --- |
+| `BUSINESS_VAULT.PIT_CUSTOMER`, `PIT_SUPPLIER`, `PIT_PART`, `PIT_PART_SUPPLIER` | key and month: which satellite row was in force |
+| `BUSINESS_VAULT.BSAT_ORDER_LINE` | order line: discount, net, tax and total amounts, late and date anomaly flags |
+| `BUSINESS_VAULT.AS_OF_MONTH`, `NATION_CURRENT` | month since the first delivery; country with its region |
+| `MART.DIM_CUSTOMER`, `DIM_SUPPLIER`, `DIM_PART` | version (SCD2), with `VALID_FROM`, `VALID_TO` and `IS_CURRENT` |
+| `MART.DIM_DATE` | day |
+| `MART.FACT_SALES` | order line |
+| `MART.FACT_INVENTORY` | part, supplier and month. Do not add quantities up across months |
+
+- **Facts point to the version in force in the month of the order or of the stock.** A December sale keeps the December price of the part after January changes it.
+- **Amounts are not rounded per line.** The source rounds once per order. Added up and then rounded, the lines give `o_totalprice` for all 210 orders; rounded per line, many orders would be off by a cent.
+- **These models are rebuilt on every run** from the vault, so a repeated run gives the same rows. With large data, the facts would become incremental.
+- **An order dated before the first delivered month** has no version to point to. Its keys stay empty and the `not_null` tests stop the run.
 
 ## Run Airflow locally
 
@@ -70,7 +89,7 @@ Port 8080 is taken: change `AIRFLOW_PORT` in `.env`. Airflow and dbt share one i
 | --- | --- |
 | Add a table | Add one file in `metadata/entities/` |
 | Add a column | Add a line under `columns`; it reaches RAW, staging and the satellite. Existing keys get one new satellite version, because the hash now covers one more column |
-| Pause a table | `enabled: false` |
+| Pause a table | `enabled: false`. The mart reads all eight tables, so also disable the mart models that use it |
 | Add a data check | Add a line under `checks`, with `severity: error` or `warn` |
 | Schedule the DAG | `schedule` in the pipeline file |
 | Read files from S3 | `landing` of that environment in `platform.yml`: `mode: external_stage`, the URL and the storage integration. `dev` reads a local folder and `prod` reads S3 from the same commit. In S3 the files must already be unpacked |
@@ -88,11 +107,13 @@ Port 8080 is taken: change `AIRFLOW_PORT` in `.env`. Airflow and dbt share one i
 ## How it was tested
 
 - `pytest`: 19 kinds of metadata mistakes, new and disabled tables, environments, scheduling, file checks.
-- Airflow 3.4.1 with Cosmos 1.16.1 reads the DAG: 82 tasks, no import errors (before `dim_customer` was added).
-- `tests/emulator_run.py` runs 202512, 202601 and 202601 again on fakesnow, a local Snowflake emulator, with dbt 1.12.8 and AutomateDV 0.12.0. All 20 vault tables and `DIM_CUSTOMER` match the expected row counts.
+- Airflow 3.4.1 with Cosmos 1.16.1 reads the DAG: 118 tasks, no import errors.
+- `tests/emulator_run.py` runs 202512, 202601 and 202601 again on fakesnow, a local Snowflake emulator, with dbt 1.12.8 and AutomateDV 0.12.0. All 20 vault tables, the Business Vault and the mart match the expected row counts, and 102 dbt tests pass in each run. Net sales, sales with tax, supply cost and stock value equal the same sums calculated from the CSV files alone.
 
 - On the real Snowflake account (2026-12-30), the customer flow with nation and region: 202512, 202601 and 202601 again, through the Snowflake connector. `COPY INTO`, the checks, 6 staging views, 8 vault tables and `MART.DIM_CUSTOMER` give the expected rows: 20 customer versions, then 25, then still 25.
 
 In that run the generated SQL and the SQL compiled by dbt were sent through the connector, and the CSV files were written to the stage with SQL. Not tested yet on Snowflake: dbt signing in by itself, the `PUT` upload, a DAG run in Airflow, and the other five tables.
+
+The 13 Business Vault and mart models also ran on the real account the same day, on a sample of 5 real orders with their 25 lines, in separate schemas that were dropped afterwards. The hubs, links and satellites under them were filled directly for that test. Amounts, part versions and stock value matched the files.
 
 `SDG_DEV` was cleared after that check. To start again from December later, drop the schemas `RAW`, `STAGING`, `RAW_VAULT`, `BUSINESS_VAULT`, `MART` and `CONTROL`: the order guard stops an older period after a newer one.

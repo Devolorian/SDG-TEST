@@ -1,12 +1,229 @@
 version: 2
+
+# dbt writes these descriptions to Snowflake as table and column comments (persist_docs).
 models:
   - name: dim_customer
-    description: Customers with full history (SCD2), one row per version
+    description: "Customers with full history (SCD2), one row per version"
+    data_tests:
+      - {continuous_history: {arguments: {key: CUSTOMER_KEY}}}
     columns:
-      - name: customer_sk
-        description: Key of the version, used by the facts
+      - name: CUSTOMER_SK
+        description: "Key of the version, used by the facts"
         data_tests: [unique, not_null]
-      - name: country
+      - name: CUSTOMER_KEY
+        description: Customer number in the source
         data_tests: [not_null]
-      - name: region
+      - name: CUSTOMER_NAME
+        description: Name
+      - name: ADDRESS
+        description: Postal address
+      - name: PHONE
+        description: Phone number
+      - name: ACCOUNT_BALANCE
+        description: Account balance in this version
+      - name: MARKET_SEGMENT
+        description: Market segment
+      - name: CUSTOMER_COMMENT
+        description: Free text from the source
+      - name: COUNTRY
+        description: "Country, latest name"
+        data_tests: [not_null]
+      - name: REGION
+        description: "Commercial region of the country, latest name"
+        data_tests: [not_null]
+      - name: VALID_FROM
+        description: First day of the month that delivered this version
+        data_tests: [not_null]
+      - name: VALID_TO
+        description: Last day this version is valid; 9999-12-31 for the current one
+        data_tests: [not_null]
+      - name: IS_CURRENT
+        description: True for the newest version
+        data_tests: [not_null]
+
+  - name: dim_supplier
+    description: "Suppliers with full history (SCD2), one row per version"
+    data_tests:
+      - {continuous_history: {arguments: {key: SUPPLIER_KEY}}}
+    columns:
+      - name: SUPPLIER_SK
+        description: "Key of the version, used by the facts"
+        data_tests: [unique, not_null]
+      - name: SUPPLIER_KEY
+        description: Supplier number in the source
+        data_tests: [not_null]
+      - name: SUPPLIER_NAME
+        description: Name
+      - name: ADDRESS
+        description: Postal address
+      - name: PHONE
+        description: Phone number
+      - name: ACCOUNT_BALANCE
+        description: Account balance in this version
+      - name: SUPPLIER_COMMENT
+        description: Free text from the source
+      - name: COUNTRY
+        description: "Country, latest name"
+        data_tests: [not_null]
+      - name: REGION
+        description: "Commercial region of the country, latest name"
+        data_tests: [not_null]
+      - name: VALID_FROM
+        description: First day of the month that delivered this version
+        data_tests: [not_null]
+      - name: VALID_TO
+        description: Last day this version is valid; 9999-12-31 for the current one
+        data_tests: [not_null]
+      - name: IS_CURRENT
+        description: True for the newest version
+        data_tests: [not_null]
+
+  - name: dim_part
+    description: "Parts with full history (SCD2), one row per version"
+    data_tests:
+      - {continuous_history: {arguments: {key: PART_KEY}}}
+    columns:
+      - name: PART_SK
+        description: "Key of the version, used by the facts"
+        data_tests: [unique, not_null]
+      - name: PART_KEY
+        description: Part number in the source
+        data_tests: [not_null]
+      - name: PART_NAME
+        description: Name
+      - name: MANUFACTURER
+        description: Manufacturer
+      - name: BRAND
+        description: Brand
+      - name: PART_TYPE
+        description: "Type: finish, treatment and material"
+      - name: PART_SIZE
+        description: Size
+      - name: CONTAINER
+        description: Packaging
+      - name: RETAIL_PRICE
+        description: Retail price in this version
+      - name: PART_COMMENT
+        description: Free text from the source
+      - name: VALID_FROM
+        description: First day of the month that delivered this version
+        data_tests: [not_null]
+      - name: VALID_TO
+        description: Last day this version is valid; 9999-12-31 for the current one
+        data_tests: [not_null]
+      - name: IS_CURRENT
+        description: True for the newest version
+        data_tests: [not_null]
+
+  - name: dim_date
+    description: "Calendar, one row per day, whole years"
+    columns:
+      - name: DATE_DAY
+        description: The day; every date in the facts points here
+        data_tests: [unique, not_null]
+      - name: YEAR_NUMBER
+        description: Year
+      - name: QUARTER_NUMBER
+        description: "Quarter, 1 to 4"
+      - name: MONTH_NUMBER
+        description: "Month, 1 to 12"
+      - name: YEAR_MONTH
+        description: "Year and month, YYYY-MM"
+      - name: MONTH_START
+        description: First day of the month
+      - name: WEEKDAY_NUMBER
+        description: "Day of the week, 1 is Monday"
+      - name: IS_WEEKEND
+        description: True for Saturday and Sunday
+
+  - name: fact_sales
+    description: "Sales, one row per order line"
+    data_tests:
+      - {dbt_utils.unique_combination_of_columns: {arguments: {combination_of_columns: [ORDER_KEY, LINE_NUMBER]}}}
+    columns:
+      - name: ORDER_KEY
+        description: Order number in the source
+        data_tests: [not_null]
+      - name: LINE_NUMBER
+        description: Number of the line in the order
+        data_tests: [not_null]
+      - name: CUSTOMER_SK
+        description: Customer version in force in the month of the order
+        data_tests: [not_null, {relationships: {arguments: {to: "ref('dim_customer')", field: CUSTOMER_SK}}}]
+      - name: SUPPLIER_SK
+        description: Supplier version in force in the month of the order
+        data_tests: [not_null, {relationships: {arguments: {to: "ref('dim_supplier')", field: SUPPLIER_SK}}}]
+      - name: PART_SK
+        description: Part version in force in the month of the order
+        data_tests: [not_null, {relationships: {arguments: {to: "ref('dim_part')", field: PART_SK}}}]
+      - name: ORDER_DATE
+        description: Date of the order
+        data_tests: [not_null, {relationships: {arguments: {to: "ref('dim_date')", field: DATE_DAY}}}]
+      - name: SHIP_DATE
+        description: Date the line was shipped
+      - name: COMMIT_DATE
+        description: Promised delivery date
+      - name: RECEIPT_DATE
+        description: Date the line arrived
+        data_tests: [{relationships: {arguments: {to: "ref('dim_date')", field: DATE_DAY}}}]
+      - name: ORDER_STATUS
+        description: "Status of the order: O open, P in process, F finished"
+      - name: ORDER_PRIORITY
+        description: Priority of the order
+      - name: LINE_STATUS
+        description: "Status of the line: O open, F finished"
+      - name: RETURN_FLAG
+        description: "Return flag: R returned, A accepted, N none"
+      - name: SHIP_MODE
+        description: Way of transport
+      - name: QUANTITY
+        description: Pieces sold
+        data_tests: [not_null]
+      - name: GROSS_AMOUNT
+        description: Price of the line before discount and tax
+        data_tests: [not_null]
+      - name: DISCOUNT_AMOUNT
+        description: Discount in money
+        data_tests: [not_null]
+      - name: NET_AMOUNT
+        description: "Revenue: gross amount minus discount, without tax"
+        data_tests: [not_null]
+      - name: TAX_AMOUNT
+        description: Tax on the net amount
+        data_tests: [not_null]
+      - name: TOTAL_AMOUNT
+        description: "Net amount plus tax, not rounded; per order it rounds to the total the source gives"
+        data_tests: [not_null]
+      - name: SUPPLY_COST_AMOUNT
+        description: "Cost of the pieces at the supplier, at the price of the month of the order"
+        data_tests: [not_null]
+      - name: IS_LATE
+        description: True if the line arrived after the promised date
+        data_tests: [not_null]
+      - name: HAS_DATE_ANOMALY
+        description: True if the source says the line arrived before it was shipped
+        data_tests: [not_null]
+
+  - name: fact_inventory
+    description: "Stock of each part at each supplier, one row per month. Do not add quantities up across months"
+    data_tests:
+      - {dbt_utils.unique_combination_of_columns: {arguments: {combination_of_columns: [SNAPSHOT_DATE, PART_SK, SUPPLIER_SK]}}}
+    columns:
+      - name: SNAPSHOT_DATE
+        description: First day of the month the stock belongs to
+        data_tests: [not_null, {relationships: {arguments: {to: "ref('dim_date')", field: DATE_DAY}}}]
+      - name: PART_SK
+        description: Part version in force in that month
+        data_tests: [not_null, {relationships: {arguments: {to: "ref('dim_part')", field: PART_SK}}}]
+      - name: SUPPLIER_SK
+        description: Supplier version in force in that month
+        data_tests: [not_null, {relationships: {arguments: {to: "ref('dim_supplier')", field: SUPPLIER_SK}}}]
+      - name: AVAILABLE_QUANTITY
+        description: Pieces available
+        data_tests: [not_null]
+      - name: UNIT_SUPPLY_COST
+        description: Cost of one piece at the supplier
+        data_tests: [not_null]
+      - name: STOCK_VALUE
+        description: Available pieces times unit cost
         data_tests: [not_null]

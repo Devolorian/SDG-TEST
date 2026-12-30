@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from decimal import Decimal
 from io import StringIO
 from pathlib import Path
 
@@ -37,8 +38,42 @@ EXPECTED = {  # after 202512, after 202601 (plan, "Контрольные чис
     "HUB_NATION": (10, 11), "HUB_REGION": (4, 4),
     "LINK_ORDER_LINE": (500, 1050), "LINK_PART_SUPPLIER": (120, 132), "LINK_ORDER_CUSTOMER": (100, 210),
     "LINK_CUSTOMER_NATION": (20, 22), "LINK_SUPPLIER_NATION": (15, 16), "LINK_NATION_REGION": (10, 11),
-    "DIM_CUSTOMER": (20, 25),
+    "AS_OF_MONTH": (1, 2), "PIT_CUSTOMER": (20, 42), "PIT_SUPPLIER": (15, 31), "PIT_PART": (40, 83),
+    "PIT_PART_SUPPLIER": (120, 252), "BSAT_ORDER_LINE": (500, 1050), "NATION_CURRENT": (10, 11),
+    "DIM_CUSTOMER": (20, 25), "DIM_SUPPLIER": (15, 18), "DIM_PART": (40, 46), "DIM_DATE": (730, 730),
+    "FACT_SALES": (500, 1050), "FACT_INVENTORY": (120, 252),
 }
+SCHEMAS = {"HUB": "RAW_VAULT", "LINK": "RAW_VAULT", "SAT": "RAW_VAULT", "DIM": "MART", "FACT": "MART"}  # others: BUSINESS_VAULT
+MART_TOTALS = {  # compared with source_totals()
+    "net sales": "SELECT SUM(NET_AMOUNT) FROM SDG_DEV.MART.FACT_SALES",
+    "sales with tax": "SELECT SUM(TOTAL_AMOUNT) FROM SDG_DEV.MART.FACT_SALES",
+    "supply cost": "SELECT SUM(SUPPLY_COST_AMOUNT) FROM SDG_DEV.MART.FACT_SALES",
+    "lines at the retail price of the part version": (
+        "SELECT COUNT(*) FROM SDG_DEV.MART.FACT_SALES f JOIN SDG_DEV.MART.DIM_PART p ON p.PART_SK = f.PART_SK "
+        "WHERE f.GROSS_AMOUNT = f.QUANTITY * p.RETAIL_PRICE"),
+    "stock value, all months": "SELECT SUM(STOCK_VALUE) FROM SDG_DEV.MART.FACT_INVENTORY",
+}
+
+
+def source_totals(landing: Path, periods: list[str]) -> dict[str, Decimal]:
+    """The same totals from the CSV files alone, each month with its own prices and costs."""
+    out = dict.fromkeys(MART_TOTALS, Decimal(0))
+    for period in periods:
+        def rows(name: str) -> list[dict]:
+            with open(landing / period / f"{name}.csv", encoding="utf-8", newline="") as fh:
+                return list(csv.DictReader(fh))
+        price = {p["p_partkey"]: Decimal(p["p_retailprice"]) for p in rows("part")}
+        stock = rows("partsupp")
+        cost = {(s["ps_partkey"], s["ps_suppkey"]): Decimal(s["ps_supplycost"]) for s in stock}
+        for x in rows("lineitem"):
+            quantity, gross = Decimal(x["l_quantity"]), Decimal(x["l_extendedprice"])
+            net = gross * (1 - Decimal(x["l_discount"]))
+            out["net sales"] += net
+            out["sales with tax"] += net * (1 + Decimal(x["l_tax"]))
+            out["supply cost"] += quantity * cost[x["l_partkey"], x["l_suppkey"]]
+            out["lines at the retail price of the part version"] += gross == quantity * price[x["l_partkey"]]
+        out["stock value, all months"] += sum(Decimal(s["ps_supplycost"]) * int(s["ps_availqty"]) for s in stock)
+    return out
 
 
 def main(landing: Path, dbt: str) -> int:
@@ -110,7 +145,7 @@ def main(landing: Path, dbt: str) -> int:
                     raise RuntimeError(f"{e['entity']}: checks failed")
             run_sql("mark_loaded.sql", period, run_id)
             out = subprocess.run(
-                [dbt, "run", "--project-dir", str(project), "--profiles-dir", str(work), "--vars", f"{{period: '{period}'}}",
+                [dbt, "build", "--project-dir", str(project), "--profiles-dir", str(work), "--vars", f"{{period: '{period}'}}",
                  "--target-path", str(work / "target"), "--log-path", str(work)],
                 capture_output=True, text=True, env={**os.environ, "DBT_SEND_ANONYMOUS_USAGE_STATS": "false"})
             print(f"  dbt: {out.stdout.strip().splitlines()[-1]}")
@@ -120,7 +155,7 @@ def main(landing: Path, dbt: str) -> int:
             if any("UPPER(" in f.read_text() for f in (work / "target/run").rglob("stg_*.sql")):
                 raise RuntimeError("hashes ignore letter case: hash_content_casing is not applied")
             run_sql("close_run.sql", period, run_id)
-            return {t: cur.execute(f"SELECT COUNT(*) FROM SDG_DEV.{'MART' if t.startswith('DIM_') else 'RAW_VAULT'}.{t}").fetchone()[0] for t in EXPECTED}
+            return {t: cur.execute(f"SELECT COUNT(*) FROM SDG_DEV.{SCHEMAS.get(t.split('_')[0], 'BUSINESS_VAULT')}.{t}").fetchone()[0] for t in EXPECTED}
 
         failures = 0
         for i, (period, column) in enumerate([("202512", 0), ("202601", 1), ("202601", 1)]):
@@ -129,6 +164,11 @@ def main(landing: Path, dbt: str) -> int:
                 ok = count == EXPECTED[table][column]
                 failures += not ok
                 print(f"  {'ok  ' if ok else 'FAIL'} {table}: {count}" + ("" if ok else f", expected {EXPECTED[table][column]}"))
+            for name, expected in source_totals(landing, ["202512", "202601"][:column + 1]).items():
+                value = cur.execute(MART_TOTALS[name]).fetchone()[0]
+                ok = Decimal(str(value)) == expected
+                failures += not ok
+                print(f"  {'ok  ' if ok else 'FAIL'} {name}: {value}" + ("" if ok else f", expected {expected}"))
         warnings = cur.execute(
             "SELECT RUN_ID, ENTITY, CHECK_NAME, FAILED_ROWS FROM SDG_DEV.CONTROL.CHECK_RESULT WHERE FAILED_ROWS > 0 ORDER BY 1, 2").fetchall()
         print("Warnings:", warnings)

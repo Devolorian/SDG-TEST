@@ -218,7 +218,11 @@ with DAG(
         profile_config=ProfileConfig(
             profile_name="sdg", target_name="dev", profiles_yml_filepath=PROJECT_HOME / "generated" / "dbt" / "profiles.yml"
         ),
-        render_config=RenderConfig(load_method=LoadMode.DBT_MANIFEST, select=["tag:sdg_monthly_load"]),
+        render_config=RenderConfig(
+            load_method=LoadMode.DBT_MANIFEST,
+            select=["tag:sdg_monthly_load"],
+            should_detach_multiple_parents_tests=True,  # a test that compares two models waits for both
+        ),
         execution_config=ExecutionConfig(dbt_executable_path=os.environ.get("DBT_EXECUTABLE", "dbt")),
         operator_args={"vars": {"period": PERIOD}},
     )
