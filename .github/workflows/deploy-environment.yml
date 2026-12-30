@@ -1,0 +1,33 @@
+# Deploys one package, built and checked earlier in the same run, to one environment.
+name: Deploy to one environment
+
+on:
+  workflow_call:
+    inputs:
+      env: {type: string, required: true, description: dev or prod}
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: ${{ inputs.env }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.env }}  # prod waits here for its reviewer
+    permissions:
+      contents: read
+      id-token: write  # sign-in to Snowflake with a short-lived token, no stored key
+    steps:
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.12"}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: {name: "package-${{ inputs.env }}", path: download}
+      - run: mkdir package && tar -xzf download/*.tar.gz -C package
+      - run: pip install snowflake-connector-python==5.4.0 pyyaml
+      - name: Sign in and create the shared Snowflake objects
+        run: python package/ci/deploy_snowflake.py "$TARGET"
+        env:
+          TARGET: ${{ inputs.env }}
+          SNOWFLAKE_ACCOUNT: ${{ secrets.SNOWFLAKE_ACCOUNT }}  # a secret only to hide it in public logs
+      # In the cloud, the package goes to Airflow here: see docs/ci-cd.md.

@@ -1,0 +1,89 @@
+# Checks for every pull request. Needs no secrets and no Snowflake account.
+# deploy.yml runs the same checks first and then deploys the packages built here.
+name: CI
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash  # with pipefail
+
+jobs:
+  metadata:
+    name: Metadata, generated files, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml}
+      - run: pip install -e ".[dev]" actionlint-py==1.7.12.25
+      - name: Metadata is valid
+        run: sdg-meta validate
+      - name: Generated files match the metadata
+        run: sdg-meta check --env dev
+      - name: Unit tests
+        run: pytest
+      - name: Workflow files are valid
+        run: actionlint
+
+  package:
+    # Builds the real Airflow image and stops if dbt cannot parse the project or a DAG does not load.
+    name: Package for ${{ matrix.env }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        env: [dev, prod]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml}
+      - run: pip install -e .
+      - name: Generate, load in Airflow, pack
+        run: bash ci/build_package.sh "${{ matrix.env }}" "$RUNNER_TEMP/dist"
+      - name: The DAG also loads on the Airflow version of Amazon MWAA
+        if: matrix.env == 'prod'
+        run: bash ci/check_mwaa_version.sh "$RUNNER_TEMP"/dist/*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.env }}
+          path: ${{ runner.temp }}/dist/*.tar.gz
+          if-no-files-found: error
+
+  both-loads:
+    name: Both monthly loads on the Snowflake emulator
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: {python-version: "3.12"}
+      - run: pip install -e . "fakesnow[server]==0.15.1"
+      - name: Install dbt in the versions the Airflow image uses
+        run: |
+          mapfile -t pins < <(grep -oE 'dbt-(core|snowflake)==[0-9.]+' docker/Dockerfile)
+          python -m venv "$RUNNER_TEMP/dbt"
+          "$RUNNER_TEMP/dbt/bin/pip" install "${pins[@]:?no dbt versions found in docker/Dockerfile}"
+          "$RUNNER_TEMP/dbt/bin/dbt" deps --project-dir dbt --profiles-dir generated/dbt
+        env: {SNOWFLAKE_ACCOUNT: none, SNOWFLAKE_USER: none, SNOWFLAKE_PRIVATE_KEY_PATH: none}
+      - name: 202512, 202601 and 202601 again, with row counts compared
+        run: |
+          python tests/make_sample_data.py "$RUNNER_TEMP/landing"  # SDG's files are not in this public repository
+          python tests/emulator_run.py "$RUNNER_TEMP/landing" "$RUNNER_TEMP/dbt/bin/dbt"
+      - name: The deployment script works
+        run: fakesnow -d "$RUNNER_TEMP" ci/deploy_snowflake.py dev --dry-sign-in
