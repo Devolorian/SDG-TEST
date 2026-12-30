@@ -1,9 +1,11 @@
 """The generator: clear errors for bad metadata, and behaviour that changes with the metadata alone."""
 import ast
+import re
 import shutil
 from pathlib import Path
 
 import pytest
+import yaml
 
 from sdg_meta.cli import main
 from sdg_meta.loader import MetadataError, load
@@ -124,12 +126,22 @@ def test_disabled_entity_disappears_and_old_files_are_removed(project):
 
 def test_environment_schedule_and_cloud_landing_come_from_metadata(project):
     edit(project, f"pipelines/{PIPE}.yml", "schedule: null", 'schedule: "0 6 3 * *"')
-    edit(project, f"pipelines/{PIPE}.yml", 'archive: "{period}_sample.zip"', "")
-    edit(project, "platform.yml", "mode: local ", "mode: external_stage\n  storage_integration: SDG_S3 ")
-    edit(project, "platform.yml", "root: /opt/airflow/landing", "root: s3://sdg-landing/tpch")
     files = build(project, "prod")
     text = "\n".join(files.values())
     assert "SDG_PROD.RAW.CUSTOMER" in text and "SDG_DEV" not in text and "SDG_MCP" not in text
     assert "logical_date.subtract(months=1)" in files[DAG] and "unpack_archive" not in files[DAG]
     assert f"generated/sql/{PIPE}/customer/upload.sql" not in files and "upload_customer" not in files[DAG]
-    assert "STORAGE_INTEGRATION = SDG_S3" in files[f"generated/sql/{PIPE}/setup.sql"]
+    setup = files[f"generated/sql/{PIPE}/setup.sql"]
+    assert "STORAGE_INTEGRATION = SDG_S3_LANDING" in setup and "s3://sdg-landing-prod/tpch/" in setup
+    assert "/opt/airflow/landing" not in text
+    dev = build(project, "dev")  # the same metadata still serves the local folder
+    assert "unpack_archive" in dev[DAG] and f"generated/sql/{PIPE}/customer/upload.sql" in dev and "s3://" not in "".join(dev.values())
+
+
+def test_every_table_and_model_has_a_comment():
+    files = render(load(ROOT), "dev")
+    sql = "\n".join(text for path, text in files.items() if path.endswith(".sql"))
+    tables = set(re.findall(r"CREATE TABLE IF NOT EXISTS (\S+)", sql))
+    assert tables and tables == set(re.findall(r"COMMENT ON TABLE (\S+) IS '[^']", sql))
+    described = {m["name"] for path, text in files.items() if path.endswith("_models.yml") for m in yaml.safe_load(text)["models"] if m["description"]}
+    assert described == {Path(path).stem for path in files if path.startswith("dbt/models/") and path.endswith(".sql")}

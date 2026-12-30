@@ -12,6 +12,7 @@ ALTER TABLE SDG_DEV.RAW.NATION ADD COLUMN IF NOT EXISTS N_NATIONKEY VARCHAR;
 ALTER TABLE SDG_DEV.RAW.NATION ADD COLUMN IF NOT EXISTS N_NAME VARCHAR;
 ALTER TABLE SDG_DEV.RAW.NATION ADD COLUMN IF NOT EXISTS N_REGIONKEY VARCHAR;
 ALTER TABLE SDG_DEV.RAW.NATION ADD COLUMN IF NOT EXISTS N_COMMENT VARCHAR;
+COMMENT ON TABLE SDG_DEV.RAW.NATION IS 'Countries and the region each belongs to. Text values as delivered, one set of rows per period';
 -- Replacing the whole period makes a repeated run safe.
 BEGIN;
 DELETE FROM SDG_DEV.RAW.NATION WHERE _PERIOD = '{{ params.period }}';
@@ -20,7 +21,7 @@ COPY INTO SDG_DEV.RAW.NATION (
   N_NATIONKEY, N_NAME, N_REGIONKEY, N_COMMENT
 )
 FROM (
-  SELECT '{{ params.period }}', METADATA$FILENAME, METADATA$FILE_ROW_NUMBER, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, '{{ run_id }}',
+  SELECT '{{ params.period }}', METADATA$FILENAME, METADATA$FILE_ROW_NUMBER, SYSDATE(), '{{ run_id }}',
     t.$1, t.$2, t.$3, t.$4
   FROM @SDG_DEV.RAW.LANDING/{{ params.period }}/nation.csv t
 )
@@ -31,6 +32,6 @@ DELETE FROM SDG_DEV.CONTROL.LOAD_LOG
 WHERE PIPELINE = 'sdg_monthly_load' AND RUN_ID = '{{ run_id }}' AND ENTITY = 'nation';
 INSERT INTO SDG_DEV.CONTROL.LOAD_LOG (PIPELINE, RUN_ID, ENTITY, PERIOD, LOAD_TYPE, SOURCE_FILE, ROWS_LOADED, LOADED_AT)
 SELECT 'sdg_monthly_load', '{{ run_id }}', 'nation', '{{ params.period }}', 'full_snapshot', '{{ params.period }}/nation.csv',
-       COUNT(*), CURRENT_TIMESTAMP()::TIMESTAMP_NTZ
+       COUNT(*), SYSDATE()
 FROM SDG_DEV.RAW.NATION WHERE _PERIOD = '{{ params.period }}';
 COMMIT;

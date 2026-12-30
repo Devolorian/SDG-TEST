@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS [[ table ]] (
 [% for c in e.columns -%]
 ALTER TABLE [[ table ]] ADD COLUMN IF NOT EXISTS [[ c.name | upper ]] VARCHAR;
 [% endfor %]
+COMMENT ON TABLE [[ table ]] IS [[ (e.description ~ ". Text values as delivered, one set of rows per period") | q ]];
 -- Replacing the whole period makes a repeated run safe.
 BEGIN;
 DELETE FROM [[ table ]] WHERE _PERIOD = '[[ period ]]';
@@ -16,7 +17,7 @@ COPY INTO [[ table ]] (
   [[ e.columns | map(attribute="name") | map("upper") | join(", ") ]]
 )
 FROM (
-  SELECT '[[ period ]]', METADATA$FILENAME, METADATA$FILE_ROW_NUMBER, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, '[[ run_id ]]',
+  SELECT '[[ period ]]', METADATA$FILENAME, METADATA$FILE_ROW_NUMBER, SYSDATE(), '[[ run_id ]]',
     [[ positions ]]
   FROM @[[ stage ]]/[[ file ]] t
 )
@@ -27,6 +28,6 @@ DELETE FROM [[ control ]].LOAD_LOG
 WHERE PIPELINE = '[[ pipeline.pipeline ]]' AND RUN_ID = '[[ run_id ]]' AND ENTITY = '[[ e.entity ]]';
 INSERT INTO [[ control ]].LOAD_LOG (PIPELINE, RUN_ID, ENTITY, PERIOD, LOAD_TYPE, SOURCE_FILE, ROWS_LOADED, LOADED_AT)
 SELECT '[[ pipeline.pipeline ]]', '[[ run_id ]]', '[[ e.entity ]]', '[[ period ]]', '[[ e.load.type ]]', '[[ file ]]',
-       COUNT(*), CURRENT_TIMESTAMP()::TIMESTAMP_NTZ
+       COUNT(*), SYSDATE()
 FROM [[ table ]] WHERE _PERIOD = '[[ period ]]';
 COMMIT;

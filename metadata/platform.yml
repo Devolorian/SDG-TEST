@@ -6,22 +6,28 @@ environments:
     connection_id: snowflake_sdg
     load: {role: SDG_MCP_ROLE, warehouse: SDG_MCP_WH}
     transform: {role: SDG_MCP_ROLE, warehouse: SDG_MCP_WH}
+    landing:
+      mode: local                    # PUT to an internal stage; the pipeline's archive is unpacked first
+      root: /opt/airflow/landing
+      stage: LANDING
   prod:
     database: SDG_PROD
     connection_id: snowflake_sdg
     load: {role: SDG_LOADER, warehouse: SDG_LOAD_WH}
     transform: {role: SDG_TRANSFORMER, warehouse: SDG_TRANSFORM_WH}
+    landing:
+      mode: external_stage           # files are already in cloud storage, unpacked
+      root: s3://sdg-landing-prod/tpch  # example: use the real bucket
+      stage: LANDING
+      storage_integration: SDG_S3_LANDING
 
 schemas:
   raw: RAW
   staging: STAGING
   raw_vault: RAW_VAULT
+  business_vault: BUSINESS_VAULT
+  mart: MART
   control: CONTROL
-
-landing:
-  mode: local                    # local: PUT to an internal stage | external_stage: files are already in cloud storage
-  root: /opt/airflow/landing     # for external_stage use a URL, e.g. s3://bucket/landing
-  stage: LANDING
 
 formats:
   csv_utf8:

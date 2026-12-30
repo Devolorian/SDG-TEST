@@ -42,5 +42,5 @@ results AS (
   SELECT 'received_after_shipped' AS CHECK_NAME, 'warn' AS SEVERITY, (SELECT COUNT_IF(NOT (l_receiptdate >= l_shipdate)) FROM typed) AS FAILED_ROWS
 )
 SELECT 'sdg_monthly_load', '{{ run_id }}', 'lineitem', '{{ params.period }}', CHECK_NAME, SEVERITY, FAILED_ROWS,
-       CURRENT_TIMESTAMP()::TIMESTAMP_NTZ
+       SYSDATE()
 FROM results;

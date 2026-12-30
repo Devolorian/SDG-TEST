@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS SDG_DEV.RAW.REGION (
 ALTER TABLE SDG_DEV.RAW.REGION ADD COLUMN IF NOT EXISTS R_REGIONKEY VARCHAR;
 ALTER TABLE SDG_DEV.RAW.REGION ADD COLUMN IF NOT EXISTS R_NAME VARCHAR;
 ALTER TABLE SDG_DEV.RAW.REGION ADD COLUMN IF NOT EXISTS R_COMMENT VARCHAR;
+COMMENT ON TABLE SDG_DEV.RAW.REGION IS 'Commercial regions. Text values as delivered, one set of rows per period';
 -- Replacing the whole period makes a repeated run safe.
 BEGIN;
 DELETE FROM SDG_DEV.RAW.REGION WHERE _PERIOD = '{{ params.period }}';
@@ -18,7 +19,7 @@ COPY INTO SDG_DEV.RAW.REGION (
   R_REGIONKEY, R_NAME, R_COMMENT
 )
 FROM (
-  SELECT '{{ params.period }}', METADATA$FILENAME, METADATA$FILE_ROW_NUMBER, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, '{{ run_id }}',
+  SELECT '{{ params.period }}', METADATA$FILENAME, METADATA$FILE_ROW_NUMBER, SYSDATE(), '{{ run_id }}',
     t.$1, t.$2, t.$3
   FROM @SDG_DEV.RAW.LANDING/{{ params.period }}/region.csv t
 )
@@ -29,6 +30,6 @@ DELETE FROM SDG_DEV.CONTROL.LOAD_LOG
 WHERE PIPELINE = 'sdg_monthly_load' AND RUN_ID = '{{ run_id }}' AND ENTITY = 'region';
 INSERT INTO SDG_DEV.CONTROL.LOAD_LOG (PIPELINE, RUN_ID, ENTITY, PERIOD, LOAD_TYPE, SOURCE_FILE, ROWS_LOADED, LOADED_AT)
 SELECT 'sdg_monthly_load', '{{ run_id }}', 'region', '{{ params.period }}', 'full_snapshot', '{{ params.period }}/region.csv',
-       COUNT(*), CURRENT_TIMESTAMP()::TIMESTAMP_NTZ
+       COUNT(*), SYSDATE()
 FROM SDG_DEV.RAW.REGION WHERE _PERIOD = '{{ params.period }}';
 COMMIT;

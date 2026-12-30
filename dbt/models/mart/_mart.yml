@@ -1,0 +1,12 @@
+version: 2
+models:
+  - name: dim_customer
+    description: Customers with full history (SCD2), one row per version
+    columns:
+      - name: customer_sk
+        description: Key of the version, used by the facts
+        data_tests: [unique, not_null]
+      - name: country
+        data_tests: [not_null]
+      - name: region
+        data_tests: [not_null]

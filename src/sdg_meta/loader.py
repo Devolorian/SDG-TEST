@@ -337,8 +337,8 @@ def load(root: Path) -> Metadata:
     for doc in pipelines:
         if doc.path.stem != doc.data["pipeline"]:
             problems.append(doc.problem(["pipeline"], f"'{doc.data['pipeline']}' must match the file name '{doc.path.stem}.yml'"))
-        if "archive" in doc.data and platform[0].data["landing"]["mode"] != "local":
-            problems.append(doc.problem(["archive"], "archives are only unpacked when platform.yml has landing.mode: local"))
+        if "archive" in doc.data and all(e["landing"]["mode"] != "local" for e in platform[0].data["environments"].values()):
+            problems.append(doc.problem(["archive"], "archives are only unpacked in environments with landing.mode: local, and platform.yml has none"))
     pipes = {d.data["pipeline"]: d.data for d in pipelines}
     by_name = {d.path.stem: d for d in entities}
     enabled = [d for d in entities if d.data.get("enabled", True)]

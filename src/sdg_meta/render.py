@@ -130,10 +130,30 @@ def _vault_models(entities: list[dict]) -> dict[str, tuple[str, dict, list[str]]
     }
 
 
+def _descriptions(entities: list[dict]) -> tuple[dict[str, str], dict[str, str]]:
+    """One sentence per staging and vault model. They become table comments in Snowflake."""
+    staging, vault, sources = {}, {}, {}
+    for e in entities:
+        name, text = e["entity"], e["description"]
+        staging[f"base_{name}"] = f"{text}. Typed values of the period being loaded"
+        staging[f"stg_{name}"] = f"{text}. Period being loaded, with Data Vault hash keys and hash differences"
+        for hub in e["vault"]["hubs"]:
+            sources.setdefault(hub, []).append(name)
+        for link, spec in e["vault"].get("links", {}).items():
+            parts = spec["hubs"] + list(spec.get("dependent_keys", {}))
+            vault[f"link_{link}"] = f"Link between {', '.join(p.replace('_', ' ') for p in parts)}; one row per combination"
+        for sat, spec in e["vault"].get("satellites", {}).items():
+            parent = f"hub_{spec['hub']}" if "hub" in spec else f"link_{spec['link']}"
+            vault[f"sat_{sat}"] = f"Satellite of {parent}, one row per change. {text}"
+    for hub, names in sources.items():
+        vault[f"hub_{hub}"] = f"Hub with the unique business keys of {hub.replace('_', ' ')}, collected from: {', '.join(names)}"
+    return staging, dict(sorted(vault.items()))
+
+
 def render(meta: Metadata, env_name: str) -> dict[str, str]:
     platform, jinja = meta.platform, _jinja()
     meta.env = env = platform["environments"][env_name]
-    schemas, landing = platform["schemas"], platform["landing"]
+    schemas, landing = platform["schemas"], env["landing"]
     files: dict[str, str] = {}
     base = {
         "env": env, "env_name": env_name, "db": env["database"], "schemas": schemas, "landing": landing, "formats": platform["formats"],
@@ -150,6 +170,8 @@ def render(meta: Metadata, env_name: str) -> dict[str, str]:
         entities = [meta.entities[n] for n in sorted(meta.entities) if meta.entities[n]["pipeline"] == pname]
         if not entities:
             continue
+        if landing["mode"] != "local":  # only a local folder can be unpacked; cloud storage receives single files
+            pipeline = {**pipeline, "archive": None}
         period = meta.period = period_expression(pipeline)
         source = f"metadata/pipelines/{pname}.yml"
         ctx = {"pipeline": {"archive": None, "tags": [], "max_active_tasks": 8, **pipeline}, "period": period}
@@ -208,6 +230,8 @@ def render(meta: Metadata, env_name: str) -> dict[str, str]:
     put("generated/dbt/profiles.yml", "profiles.yml", "metadata/platform.yml")
     entities = [meta.entities[n] for n in sorted(meta.entities)]
     put("dbt/models/generated/staging/_sources.yml", "sources.yml", "metadata/entities", entities=entities)
+    for folder, descriptions in zip(("staging", "raw_vault"), _descriptions(entities)):
+        put(f"dbt/models/generated/{folder}/_models.yml", "models.yml", "metadata/entities", descriptions=descriptions)
     for model, (macro, args, stages) in _vault_models(entities).items():
         owners = [s.removeprefix("stg_") for s in stages]
         pipes = sorted(p for p, names in entity_pipes.items() if names & set(owners))

@@ -10,6 +10,7 @@ metadata/schema/*.json       the rules the YAML files must follow
 src/sdg_meta/                loader (checks), render (generator), templates, runtime (Python steps of the DAG)
 generated/                   built: DAG, SQL, ingestion configuration, dbt profile
 dbt/models/generated/        built: staging and Raw Vault models
+dbt/models/mart/             written by hand: dimensional models (business logic)
 ```
 
 Never edit the two generated folders. They are kept in Git so that a review shows what a metadata change does.
@@ -72,7 +73,7 @@ Port 8080 is taken: change `AIRFLOW_PORT` in `.env`. Airflow and dbt share one i
 | Pause a table | `enabled: false` |
 | Add a data check | Add a line under `checks`, with `severity: error` or `warn` |
 | Schedule the DAG | `schedule` in the pipeline file |
-| Read files from S3 | `landing.mode: external_stage` in `platform.yml`, and remove `archive` from the pipeline |
+| Read files from S3 | `landing` of that environment in `platform.yml`: `mode: external_stage`, the URL and the storage integration. `dev` reads a local folder and `prod` reads S3 from the same commit. In S3 the files must already be unpacked |
 
 ## Design choices
 
@@ -81,12 +82,17 @@ Port 8080 is taken: change `AIRFLOW_PORT` in `.env`. Airflow and dbt share one i
 - **Hubs collect keys from every table that has them.** `hub_nation` reads nation, customer and supplier, so no table has to be loaded first.
 - **Other tables' keys stay in the satellites.** `sat_customer` keeps `C_NATIONKEY`, which dates a customer's move to another country without an extra object.
 - **A repeated run is safe.** The period's rows in RAW are replaced in one transaction, and the vault only adds what is new.
+- **Every table has a comment in Snowflake.** The text comes from `description` in the metadata. dbt writes it for its models (`persist_docs`), the generated SQL for RAW, CONTROL and the schemas.
 - **Snowflake details are in one place:** `snowflake.py` and the SQL templates. The metadata contains none, except for SQL conditions under `checks`.
 
 ## How it was tested
 
 - `pytest`: 19 kinds of metadata mistakes, new and disabled tables, environments, scheduling, file checks.
-- Airflow 3.4.1 with Cosmos 1.16.1 reads the DAG: 82 tasks, no import errors.
-- `tests/emulator_run.py` runs 202512, 202601 and 202601 again on fakesnow, a local Snowflake emulator, with dbt 1.12.8 and AutomateDV 0.12.0. All 20 vault tables match the expected row counts.
+- Airflow 3.4.1 with Cosmos 1.16.1 reads the DAG: 82 tasks, no import errors (before `dim_customer` was added).
+- `tests/emulator_run.py` runs 202512, 202601 and 202601 again on fakesnow, a local Snowflake emulator, with dbt 1.12.8 and AutomateDV 0.12.0. All 20 vault tables and `DIM_CUSTOMER` match the expected row counts.
 
-Not tested yet: a real Snowflake account and a DAG run in Airflow. The emulator does not support `COPY INTO` with a `SELECT`, so that statement in particular still has to be tried.
+- On the real Snowflake account (2026-12-30), the customer flow with nation and region: 202512, 202601 and 202601 again, through the Snowflake connector. `COPY INTO`, the checks, 6 staging views, 8 vault tables and `MART.DIM_CUSTOMER` give the expected rows: 20 customer versions, then 25, then still 25.
+
+In that run the generated SQL and the SQL compiled by dbt were sent through the connector, and the CSV files were written to the stage with SQL. Not tested yet on Snowflake: dbt signing in by itself, the `PUT` upload, a DAG run in Airflow, and the other five tables.
+
+`SDG_DEV` was cleared after that check. To start again from December later, drop the schemas `RAW`, `STAGING`, `RAW_VAULT`, `BUSINESS_VAULT`, `MART` and `CONTROL`: the order guard stops an older period after a newer one.

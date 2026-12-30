@@ -1,7 +1,15 @@
 -- [[ banner ]]
 -- Objects shared by all entities. Safe to run again.
-[% for s in ("raw", "staging", "raw_vault", "control") -%]
+[% for s, text in (
+  ("raw", "Source files as delivered, all values as text"),
+  ("staging", "Typed values and Data Vault hashes of the period being loaded"),
+  ("raw_vault", "Data Vault 2.0: hubs, links and satellites with full history"),
+  ("business_vault", "Data Vault helpers and business rules built from the Raw Vault"),
+  ("mart", "Dimensional model for analytics"),
+  ("control", "Pipeline runs, load log and check results"),
+) -%]
 CREATE SCHEMA IF NOT EXISTS [[ db ]].[[ schemas[s] ]];
+COMMENT ON SCHEMA [[ db ]].[[ schemas[s] ]] IS [[ text | q ]];
 [% endfor %]
 [% if landing.mode == "local" -%]
 CREATE STAGE IF NOT EXISTS [[ stage ]];
@@ -31,3 +39,6 @@ CREATE TABLE IF NOT EXISTS [[ control ]].CHECK_RESULT (
   PIPELINE VARCHAR, RUN_ID VARCHAR, ENTITY VARCHAR, PERIOD VARCHAR, CHECK_NAME VARCHAR,
   SEVERITY VARCHAR, FAILED_ROWS NUMBER(38, 0), CHECKED_AT TIMESTAMP_NTZ
 );
+COMMENT ON TABLE [[ control ]].PIPELINE_RUN IS 'One row per pipeline run: period, status, start and last update (UTC)';
+COMMENT ON TABLE [[ control ]].LOAD_LOG IS 'One row per file loaded in a run: source file and number of rows in RAW';
+COMMENT ON TABLE [[ control ]].CHECK_RESULT IS 'One row per data check in a run: severity and number of rows that break the rule';

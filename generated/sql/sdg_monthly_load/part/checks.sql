@@ -31,5 +31,5 @@ results AS (
   SELECT 'keys_missing_since_previous_period' AS CHECK_NAME, 'warn' AS SEVERITY, (SELECT COUNT(*) FROM (SELECT TRY_TO_NUMBER(NULLIF(TRIM(P_PARTKEY), ''), 38, 0) AS P_PARTKEY FROM SDG_DEV.RAW.PART WHERE _PERIOD = (SELECT MAX(_PERIOD) FROM SDG_DEV.RAW.PART WHERE _PERIOD < '{{ params.period }}')) p LEFT JOIN typed t ON t.P_PARTKEY = p.P_PARTKEY WHERE t.P_PARTKEY IS NULL) AS FAILED_ROWS
 )
 SELECT 'sdg_monthly_load', '{{ run_id }}', 'part', '{{ params.period }}', CHECK_NAME, SEVERITY, FAILED_ROWS,
-       CURRENT_TIMESTAMP()::TIMESTAMP_NTZ
+       SYSDATE()
 FROM results;

@@ -75,12 +75,16 @@ def main() -> None:
             print(f"{step}: role {env[step]['role']} can use {env[step]['warehouse']} and {env['database']}")
             if step == "load":
                 for script in scripts:
-                    count = 0
+                    count = skipped = 0
                     for statement, _ in split_statements(StringIO(script.read_text(encoding="utf-8")), remove_comments=True):
-                        if statement and statement.strip(" ;\n"):
-                            cursor.execute(statement)
-                            count += 1
-                    print(f"{script.relative_to(ROOT)}: {count} statements done")
+                        if not statement or not statement.strip(" ;\n"):
+                            continue
+                        if args.dry_sign_in and statement.lstrip().upper().startswith("COMMENT ON SCHEMA"):
+                            skipped += 1  # the emulator does not support it
+                            continue
+                        cursor.execute(statement)
+                        count += 1
+                    print(f"{script.relative_to(ROOT)}: {count} statements done" + (f", {skipped} skipped on the emulator" if skipped else ""))
 
 
 if __name__ == "__main__":

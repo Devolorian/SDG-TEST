@@ -37,6 +37,7 @@ EXPECTED = {  # after 202512, after 202601 (plan, "Контрольные чис
     "HUB_NATION": (10, 11), "HUB_REGION": (4, 4),
     "LINK_ORDER_LINE": (500, 1050), "LINK_PART_SUPPLIER": (120, 132), "LINK_ORDER_CUSTOMER": (100, 210),
     "LINK_CUSTOMER_NATION": (20, 22), "LINK_SUPPLIER_NATION": (15, 16), "LINK_NATION_REGION": (10, 11),
+    "DIM_CUSTOMER": (20, 25),
 }
 
 
@@ -63,6 +64,8 @@ def main(landing: Path, dbt: str) -> int:
 
         project = work / "dbt"
         shutil.copytree(ROOT / "dbt", project, ignore=shutil.ignore_patterns("target", "logs"))
+        settings = project / "dbt_project.yml"  # the emulator has no column comments, only table comments
+        settings.write_text(settings.read_text().replace("columns: true}", "columns: false}"))
         for macro in (project / "dbt_packages/automate_dv/macros").rglob("*.sql"):
             text = macro.read_text(encoding="utf-8")
             if "BINARY(" in text:
@@ -75,7 +78,7 @@ def main(landing: Path, dbt: str) -> int:
             for stmt, is_put in split_statements(StringIO(text), remove_comments=True):
                 if stmt and re.match(r"\s*COPY INTO", stmt):
                     copy_with_inserts(stmt, period, run_id)
-                elif stmt and stmt.strip(" ;\n"):
+                elif stmt and stmt.strip(" ;\n") and not stmt.lstrip().startswith("COMMENT ON SCHEMA"):  # unknown to the emulator
                     row = cur.execute(stmt).fetchone()
             return row
 
@@ -87,7 +90,7 @@ def main(landing: Path, dbt: str) -> int:
                 rows = list(csv.reader(fh))[1:]
             lit = lambda v: "NULL" if v == "" else "'" + v.replace("'", "''") + "'"  # noqa: E731
             values = ", ".join(
-                f"('{period}', '{file}', {i}, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, '{run_id}', {', '.join(map(lit, r))})" for i, r in enumerate(rows, 2))
+                f"('{period}', '{file}', {i}, SYSDATE(), '{run_id}', {', '.join(map(lit, r))})" for i, r in enumerate(rows, 2))
             cur.execute(f"INSERT INTO {table} ({columns}) SELECT * FROM VALUES {values}")
 
         def run(period: str, run_id: str) -> dict[str, int]:
@@ -114,8 +117,10 @@ def main(landing: Path, dbt: str) -> int:
             if out.returncode:
                 print(out.stdout[-6000:])
                 raise RuntimeError("dbt failed")
+            if any("UPPER(" in f.read_text() for f in (work / "target/run").rglob("stg_*.sql")):
+                raise RuntimeError("hashes ignore letter case: hash_content_casing is not applied")
             run_sql("close_run.sql", period, run_id)
-            return {t: cur.execute(f"SELECT COUNT(*) FROM SDG_DEV.RAW_VAULT.{t}").fetchone()[0] for t in EXPECTED}
+            return {t: cur.execute(f"SELECT COUNT(*) FROM SDG_DEV.{'MART' if t.startswith('DIM_') else 'RAW_VAULT'}.{t}").fetchone()[0] for t in EXPECTED}
 
         failures = 0
         for i, (period, column) in enumerate([("202512", 0), ("202601", 1), ("202601", 1)]):
@@ -127,6 +132,10 @@ def main(landing: Path, dbt: str) -> int:
         warnings = cur.execute(
             "SELECT RUN_ID, ENTITY, CHECK_NAME, FAILED_ROWS FROM SDG_DEV.CONTROL.CHECK_RESULT WHERE FAILED_ROWS > 0 ORDER BY 1, 2").fetchall()
         print("Warnings:", warnings)
+        bare = cur.execute("SELECT table_schema, table_name FROM SDG_DEV.INFORMATION_SCHEMA.TABLES WHERE table_schema IN "
+                           "('RAW', 'STAGING', 'RAW_VAULT', 'BUSINESS_VAULT', 'MART', 'CONTROL') AND COALESCE(comment, '') = ''").fetchall()
+        failures += len(bare)
+        print("Without a comment:", bare)
         print("Versions valid from:", cur.execute(
             "SELECT EFFECTIVE_FROM, COUNT(*) FROM SDG_DEV.RAW_VAULT.SAT_CUSTOMER GROUP BY 1 ORDER BY 1").fetchall())
         print("Runs:", cur.execute("SELECT RUN_ID, PERIOD, STATUS FROM SDG_DEV.CONTROL.PIPELINE_RUN ORDER BY 1").fetchall())

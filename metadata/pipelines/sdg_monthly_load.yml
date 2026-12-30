@@ -4,7 +4,7 @@ owner: data-platform
 schedule: null                   # manual trigger with a period; set a cron expression to schedule it
 default_period_offset_months: -1 # used only with a schedule: a run in February loads January
 start_date: "2025-12-01"
-archive: "{period}_sample.zip"   # remove this line if files are delivered unpacked
+archive: "{period}_sample.zip"   # unpacked where landing.mode is local; remove if files are delivered unpacked
 max_active_tasks: 8
 execution:
   retries: 2

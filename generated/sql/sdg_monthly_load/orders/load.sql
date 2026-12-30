@@ -22,6 +22,7 @@ ALTER TABLE SDG_DEV.RAW.ORDERS ADD COLUMN IF NOT EXISTS O_ORDERPRIORITY VARCHAR;
 ALTER TABLE SDG_DEV.RAW.ORDERS ADD COLUMN IF NOT EXISTS O_CLERK VARCHAR;
 ALTER TABLE SDG_DEV.RAW.ORDERS ADD COLUMN IF NOT EXISTS O_SHIPPRIORITY VARCHAR;
 ALTER TABLE SDG_DEV.RAW.ORDERS ADD COLUMN IF NOT EXISTS O_COMMENT VARCHAR;
+COMMENT ON TABLE SDG_DEV.RAW.ORDERS IS 'Order headers; each delivery holds only the orders of its month. Text values as delivered, one set of rows per period';
 -- Replacing the whole period makes a repeated run safe.
 BEGIN;
 DELETE FROM SDG_DEV.RAW.ORDERS WHERE _PERIOD = '{{ params.period }}';
@@ -30,7 +31,7 @@ COPY INTO SDG_DEV.RAW.ORDERS (
   O_ORDERKEY, O_CUSTKEY, O_ORDERSTATUS, O_TOTALPRICE, O_ORDERDATE, O_ORDERPRIORITY, O_CLERK, O_SHIPPRIORITY, O_COMMENT
 )
 FROM (
-  SELECT '{{ params.period }}', METADATA$FILENAME, METADATA$FILE_ROW_NUMBER, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, '{{ run_id }}',
+  SELECT '{{ params.period }}', METADATA$FILENAME, METADATA$FILE_ROW_NUMBER, SYSDATE(), '{{ run_id }}',
     t.$1, t.$2, t.$3, t.$4, t.$5, t.$6, t.$7, t.$8, t.$9
   FROM @SDG_DEV.RAW.LANDING/{{ params.period }}/orders.csv t
 )
@@ -41,6 +42,6 @@ DELETE FROM SDG_DEV.CONTROL.LOAD_LOG
 WHERE PIPELINE = 'sdg_monthly_load' AND RUN_ID = '{{ run_id }}' AND ENTITY = 'orders';
 INSERT INTO SDG_DEV.CONTROL.LOAD_LOG (PIPELINE, RUN_ID, ENTITY, PERIOD, LOAD_TYPE, SOURCE_FILE, ROWS_LOADED, LOADED_AT)
 SELECT 'sdg_monthly_load', '{{ run_id }}', 'orders', '{{ params.period }}', 'incremental', '{{ params.period }}/orders.csv',
-       COUNT(*), CURRENT_TIMESTAMP()::TIMESTAMP_NTZ
+       COUNT(*), SYSDATE()
 FROM SDG_DEV.RAW.ORDERS WHERE _PERIOD = '{{ params.period }}';
 COMMIT;

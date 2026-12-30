@@ -15,5 +15,5 @@ results AS (
 [% for c in checks %]  SELECT '[[ c.name ]]' AS CHECK_NAME, '[[ c.severity ]]' AS SEVERITY, ([[ c.sql ]]) AS FAILED_ROWS[[ "\n  UNION ALL" if not loop.last ]]
 [% endfor %])
 SELECT '[[ pipeline.pipeline ]]', '[[ run_id ]]', '[[ e.entity ]]', '[[ period ]]', CHECK_NAME, SEVERITY, FAILED_ROWS,
-       CURRENT_TIMESTAMP()::TIMESTAMP_NTZ
+       SYSDATE()
 FROM results;

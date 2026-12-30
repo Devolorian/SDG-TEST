@@ -22,6 +22,7 @@ ALTER TABLE SDG_DEV.RAW.PART ADD COLUMN IF NOT EXISTS P_SIZE VARCHAR;
 ALTER TABLE SDG_DEV.RAW.PART ADD COLUMN IF NOT EXISTS P_CONTAINER VARCHAR;
 ALTER TABLE SDG_DEV.RAW.PART ADD COLUMN IF NOT EXISTS P_RETAILPRICE VARCHAR;
 ALTER TABLE SDG_DEV.RAW.PART ADD COLUMN IF NOT EXISTS P_COMMENT VARCHAR;
+COMMENT ON TABLE SDG_DEV.RAW.PART IS 'Parts catalogue with retail prices. Text values as delivered, one set of rows per period';
 -- Replacing the whole period makes a repeated run safe.
 BEGIN;
 DELETE FROM SDG_DEV.RAW.PART WHERE _PERIOD = '{{ params.period }}';
@@ -30,7 +31,7 @@ COPY INTO SDG_DEV.RAW.PART (
   P_PARTKEY, P_NAME, P_MFGR, P_BRAND, P_TYPE, P_SIZE, P_CONTAINER, P_RETAILPRICE, P_COMMENT
 )
 FROM (
-  SELECT '{{ params.period }}', METADATA$FILENAME, METADATA$FILE_ROW_NUMBER, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, '{{ run_id }}',
+  SELECT '{{ params.period }}', METADATA$FILENAME, METADATA$FILE_ROW_NUMBER, SYSDATE(), '{{ run_id }}',
     t.$1, t.$2, t.$3, t.$4, t.$5, t.$6, t.$7, t.$8, t.$9
   FROM @SDG_DEV.RAW.LANDING/{{ params.period }}/part.csv t
 )
@@ -41,6 +42,6 @@ DELETE FROM SDG_DEV.CONTROL.LOAD_LOG
 WHERE PIPELINE = 'sdg_monthly_load' AND RUN_ID = '{{ run_id }}' AND ENTITY = 'part';
 INSERT INTO SDG_DEV.CONTROL.LOAD_LOG (PIPELINE, RUN_ID, ENTITY, PERIOD, LOAD_TYPE, SOURCE_FILE, ROWS_LOADED, LOADED_AT)
 SELECT 'sdg_monthly_load', '{{ run_id }}', 'part', '{{ params.period }}', 'full_snapshot', '{{ params.period }}/part.csv',
-       COUNT(*), CURRENT_TIMESTAMP()::TIMESTAMP_NTZ
+       COUNT(*), SYSDATE()
 FROM SDG_DEV.RAW.PART WHERE _PERIOD = '{{ params.period }}';
 COMMIT;

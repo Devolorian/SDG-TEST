@@ -3,37 +3,27 @@
   "title": "Platform: object names, environments, file formats",
   "type": "object",
   "additionalProperties": false,
-  "required": ["environments", "schemas", "landing", "formats"],
+  "required": ["environments", "schemas", "formats"],
   "properties": {
     "environments": {
       "type": "object", "minProperties": 1,
       "additionalProperties": {
-        "type": "object", "additionalProperties": false, "required": ["database", "connection_id", "load", "transform"],
+        "type": "object", "additionalProperties": false, "required": ["database", "connection_id", "load", "transform", "landing"],
         "properties": {
           "database": {"$ref": "#/$defs/object"},
           "connection_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$"},
           "load": {"$ref": "#/$defs/compute"},
-          "transform": {"$ref": "#/$defs/compute"}
+          "transform": {"$ref": "#/$defs/compute"},
+          "landing": {"$ref": "#/$defs/landing"}
         }
       }
     },
     "schemas": {
-      "type": "object", "additionalProperties": false, "required": ["raw", "staging", "raw_vault", "control"],
+      "type": "object", "additionalProperties": false, "required": ["raw", "staging", "raw_vault", "business_vault", "mart", "control"],
       "properties": {
         "raw": {"$ref": "#/$defs/object"}, "staging": {"$ref": "#/$defs/object"},
-        "raw_vault": {"$ref": "#/$defs/object"}, "control": {"$ref": "#/$defs/object"}
+        "raw_vault": {"$ref": "#/$defs/object"}, "business_vault": {"$ref": "#/$defs/object"}, "mart": {"$ref": "#/$defs/object"}, "control": {"$ref": "#/$defs/object"}
       }
-    },
-    "landing": {
-      "type": "object", "additionalProperties": false, "required": ["mode", "root", "stage"],
-      "properties": {
-        "mode": {"enum": ["local", "external_stage"]},
-        "root": {"type": "string", "pattern": "^(/|[a-z0-9]+://)[A-Za-z0-9_./-]*[^/]$"},
-        "stage": {"$ref": "#/$defs/object"},
-        "storage_integration": {"$ref": "#/$defs/object"}
-      },
-      "if": {"properties": {"mode": {"const": "external_stage"}}},
-      "then": {"required": ["storage_integration"]}
     },
     "formats": {
       "type": "object", "minProperties": 1, "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
@@ -50,6 +40,17 @@
   },
   "$defs": {
     "object": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*$"},
+    "landing": {
+      "type": "object", "additionalProperties": false, "required": ["mode", "root", "stage"],
+      "properties": {
+        "mode": {"enum": ["local", "external_stage"]},
+        "root": {"type": "string", "pattern": "^(/|[a-z0-9]+://)[A-Za-z0-9_./-]*[^/]$"},
+        "stage": {"$ref": "#/$defs/object"},
+        "storage_integration": {"$ref": "#/$defs/object"}
+      },
+      "if": {"properties": {"mode": {"const": "external_stage"}}},
+      "then": {"required": ["storage_integration"]}
+    },
     "compute": {
       "type": "object", "additionalProperties": false, "required": ["role", "warehouse"],
       "properties": {"role": {"$ref": "#/$defs/object"}, "warehouse": {"$ref": "#/$defs/object"}}

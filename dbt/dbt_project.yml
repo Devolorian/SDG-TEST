@@ -5,7 +5,9 @@ profile: sdg
 model-paths: [models]
 macro-paths: [macros]
 clean-targets: [target, dbt_packages]
-vars:
-  automate_dv:
-    hash: MD5
-    hash_content_casing: DISABLED  # a change of letter case is a real change
+vars:  # not nested under automate_dv: dbt looks these up for this project's models, so nested values are ignored
+  hash: MD5
+  hash_content_casing: DISABLED  # a change of letter case is a real change
+models:
+  sdg_data_vault:
+    +persist_docs: {relation: true, columns: true}  # descriptions become table and column comments in Snowflake

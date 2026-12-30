@@ -1,0 +1,8 @@
+# [[ banner ]]
+# dbt writes these descriptions to Snowflake as comments (persist_docs in dbt_project.yml).
+version: 2
+models:
+[% for name, text in descriptions.items() %]
+  - name: [[ name ]]
+    description: [[ text | tojson ]]
+[% endfor %]

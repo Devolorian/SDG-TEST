@@ -14,6 +14,7 @@ ALTER TABLE SDG_DEV.RAW.PARTSUPP ADD COLUMN IF NOT EXISTS PS_SUPPKEY VARCHAR;
 ALTER TABLE SDG_DEV.RAW.PARTSUPP ADD COLUMN IF NOT EXISTS PS_AVAILQTY VARCHAR;
 ALTER TABLE SDG_DEV.RAW.PARTSUPP ADD COLUMN IF NOT EXISTS PS_SUPPLYCOST VARCHAR;
 ALTER TABLE SDG_DEV.RAW.PARTSUPP ADD COLUMN IF NOT EXISTS PS_COMMENT VARCHAR;
+COMMENT ON TABLE SDG_DEV.RAW.PARTSUPP IS 'Stock and supply cost of each part at each supplier. Text values as delivered, one set of rows per period';
 -- Replacing the whole period makes a repeated run safe.
 BEGIN;
 DELETE FROM SDG_DEV.RAW.PARTSUPP WHERE _PERIOD = '{{ params.period }}';
@@ -22,7 +23,7 @@ COPY INTO SDG_DEV.RAW.PARTSUPP (
   PS_PARTKEY, PS_SUPPKEY, PS_AVAILQTY, PS_SUPPLYCOST, PS_COMMENT
 )
 FROM (
-  SELECT '{{ params.period }}', METADATA$FILENAME, METADATA$FILE_ROW_NUMBER, CURRENT_TIMESTAMP()::TIMESTAMP_NTZ, '{{ run_id }}',
+  SELECT '{{ params.period }}', METADATA$FILENAME, METADATA$FILE_ROW_NUMBER, SYSDATE(), '{{ run_id }}',
     t.$1, t.$2, t.$3, t.$4, t.$5
   FROM @SDG_DEV.RAW.LANDING/{{ params.period }}/partsupp.csv t
 )
@@ -33,6 +34,6 @@ DELETE FROM SDG_DEV.CONTROL.LOAD_LOG
 WHERE PIPELINE = 'sdg_monthly_load' AND RUN_ID = '{{ run_id }}' AND ENTITY = 'partsupp';
 INSERT INTO SDG_DEV.CONTROL.LOAD_LOG (PIPELINE, RUN_ID, ENTITY, PERIOD, LOAD_TYPE, SOURCE_FILE, ROWS_LOADED, LOADED_AT)
 SELECT 'sdg_monthly_load', '{{ run_id }}', 'partsupp', '{{ params.period }}', 'full_snapshot', '{{ params.period }}/partsupp.csv',
-       COUNT(*), CURRENT_TIMESTAMP()::TIMESTAMP_NTZ
+       COUNT(*), SYSDATE()
 FROM SDG_DEV.RAW.PARTSUPP WHERE _PERIOD = '{{ params.period }}';
 COMMIT;
