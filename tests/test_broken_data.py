@@ -617,3 +617,45 @@ def test_corrected_file_drops_and_moves_lines(vault):
         assert restored[name] == before[name]
     assert warned(0)
     assert vault.status(JAN) == ["SUCCESS"] * 4  # so the next month is not refused
+
+
+@needs_dbt
+def test_stock_position_missing_from_a_file_is_not_counted_that_month(vault):
+    """December has two more positions that January's file leaves out and February's brings back, one unchanged and one with a new quantity."""
+    dec, jan, feb = sample(DEC), sample(JAN), sample(JAN)
+    feb.period = "202602"
+    for name, column in (("orders", "o_orderkey"), ("lineitem", "l_orderkey")):  # January's orders under new numbers
+        for i in range(1, len(feb[name])):
+            feb.set(name, i, column, str(int(feb.get(name, i, column)) + 1_000_000))
+    for i in range(1, len(feb["orders"])):
+        feb.set("orders", i, "o_orderdate", "2026-02-10")
+    paired = {tuple(r[:2]) for f in (dec, jan) for r in f["partsupp"][1:]}
+    free = [(p[0], s[0]) for p in dec["part"][1:] for s in dec["supplier"][1:] if (p[0], s[0]) not in paired][:2]  # no order line needs them
+    extra = [[*pair, "10", "5.50", "made up"] for pair in free]
+    dec["partsupp"].extend(extra)
+    feb["partsupp"].extend([extra[0], [*free[1], "17", "5.50", "made up"]])
+    without, complete = list(jan["partsupp"]), jan["partsupp"] + extra
+
+    def stock():
+        return sorted(tuple(map(int, r)) for r in vault.query(
+            "SELECT YEAR(f.SNAPSHOT_DATE) * 100 + MONTH(f.SNAPSHOT_DATE), p.PART_KEY, s.SUPPLIER_KEY, f.AVAILABLE_QUANTITY FROM SDG_DEV.MART.FACT_INVENTORY f "
+            "JOIN SDG_DEV.MART.DIM_PART p ON p.PART_SK = f.PART_SK JOIN SDG_DEV.MART.DIM_SUPPLIER s ON s.SUPPLIER_SK = f.SUPPLIER_SK"))
+
+    def load(files, *months):
+        """Load one month. The fact must equal the files of all months so far."""
+        vault.deliver(files)
+        vault.run(files.period)
+        expected = sorted((int(f.period), *(int(f.get("partsupp", i, c)) for c in ("ps_partkey", "ps_suppkey", "ps_availqty")))
+                          for f in months for i in range(1, len(f["partsupp"])))
+        assert stock() == expected
+
+    load(dec, dec)
+    load(jan, dec, jan)
+    assert vault.findings()["partsupp.keys_missing_since_previous_period"] == 2  # still reported
+    for rows in (complete, without):  # January corrected twice: the positions return, then are left out again
+        jan.tables["partsupp"] = rows
+        load(jan, dec, jan)
+    load(feb, dec, jan, feb)
+    calculated = stock()
+    vault.server.dbt(feb.period, "rebuild", "--full-refresh", "--exclude-resource-type", "test", "--select", "fact_inventory")
+    assert stock() == calculated

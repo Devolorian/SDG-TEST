@@ -28,6 +28,7 @@ It reads `landing/YYYYMM_sample.zip` (or the folder in `SDG_SAMPLES`), and the m
 | Another month's file under this month's name | `order_date_in_period` stops the run |
 | File cut short | `order_exists` or `order_has_lines` stops the run; a shorter master table gives a warning |
 | Receipt before shipment, key gone from a master table | Warning in `CHECK_RESULT`, the run continues |
+| Stock position missing from a month's file | Warning in `CHECK_RESULT`; `FACT_INVENTORY` leaves it out for that month, and it returns with a later or corrected file |
 | Connection lost during a load | The period's previous rows stay; a repeated run gives no duplicates |
 | Line amounts that do not add up to the order's total | A dbt test stops the run after the mart; a corrected file repairs it |
 | Files loaded in another order | The vault is the same: one load time per run, and `RECORD_SOURCE` does not depend on the order |

@@ -221,7 +221,7 @@ models:
       - *run_id
 
   - name: fact_inventory
-    description: "Stock of each part at each supplier, one row per month. Do not add quantities up across months"
+    description: "Stock of each part at each supplier, one row per month, only positions in that month's file. Do not add quantities up across months"
     data_tests:
       - {dbt_utils.unique_combination_of_columns: {arguments: {combination_of_columns: [SNAPSHOT_DATE, PART_SK, SUPPLIER_SK]}}}
     columns:

@@ -43,7 +43,7 @@ flowchart LR
 
 **Changing a source key** changes every hub and link hash, so it needs a full reload. A vault loaded before `SOURCE_KEY` existed must be dropped too; the `not_null` tests on the hubs stop the run otherwise.
 
-**Known limit:** a key that disappears from a full snapshot gives a warning in `CONTROL.CHECK_RESULT`, but the vault does not mark it as deleted.
+**Known limit:** a key that disappears from a full snapshot gives a warning in `CONTROL.CHECK_RESULT`, but the vault does not mark it as deleted. Stock is the exception in the mart: `FACT_INVENTORY` leaves out a position that is missing from the month's file.
 
 ## Personal data
 
@@ -87,6 +87,7 @@ To erase one customer, first have the source remove or blank the values, or the 
 - **Dropped lines give a warning** (dbt test `lines_dropped_by_corrected_file`), because a file that lost orders and their lines by mistake looks the same as a correction. If a dropped line comes back later, its `CREATED_AT` in `FACT_SALES` starts again.
 - **At this volume the bridges save no noticeable time** (1,050 order lines). They keep the join rules in one place and pay off as the tables grow. The path from stock to part and supplier has no bridge, because it is a single link.
 - **Facts point to the version in force in the month of the order or of the stock.** A December sale keeps the December price of the part after January changes it.
+- **A month's stock is what its file holds.** `partsupp` comes in full every month, so a missing position is no longer in stock. The vault keeps its last row, so `FACT_INVENTORY` checks the month's rows in `RAW_TPCH.PARTSUPP`. Earlier months keep the position, and it returns once a later file has it again. This needs RAW to keep every month, because a full rebuild reads them all.
 - **Amounts are not rounded per line.** The source rounds once per order. Added up and then rounded, the lines give `o_totalprice` for all 210 orders; rounded per line, many orders would be off by a cent.
 - **Tables that grow every month are incremental, the others are rebuilt from the vault.** A repeated run gives the same rows either way. See [Growth](growth.md).
 - **Every mart table has `CREATED_AT`, `UPDATED_AT` (UTC) and `RUN_ID`**, the run that added the row or last changed it (`CONTROL.PIPELINE_RUN`). Each calculated row is compared with the previous table and keeps the three values when nothing changed (`dbt/macros/with_audit_columns.sql`), so a repeated run leaves the mart identical. When a new version closes an old one, the old row gets a new `UPDATED_AT`. Dropping a mart table restarts these values. The vault has no `UPDATED_AT`, because its rows are only added: `LOAD_DATETIME` is enough there.
