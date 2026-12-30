@@ -1,6 +1,7 @@
 -- Calendar for whole years, wide enough for every order, shipping, delivery and snapshot date.
 {{ config(materialized='table', schema='MART', tags=['sdg_monthly_load', 'mart']) }}
 
+{% call with_audit_columns(['DATE_DAY']) %}
 WITH RECURSIVE used AS (
   SELECT O_ORDERDATE AS D FROM {{ ref('sat_order') }}
   UNION ALL SELECT L_SHIPDATE FROM {{ ref('sat_order_line') }}
@@ -27,3 +28,4 @@ SELECT
   DAYOFWEEKISO(DATE_DAY) AS WEEKDAY_NUMBER,
   DAYOFWEEKISO(DATE_DAY) >= 6 AS IS_WEEKEND
 FROM days
+{% endcall %}

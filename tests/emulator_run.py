@@ -55,6 +55,16 @@ MART_TOTALS = {  # compared with source_totals()
 }
 
 
+AUDIT = {  # rows of 202601 by (added by, last changed by): only versions that got an end date in January were changed
+    "DIM_CUSTOMER": {("run_1", "run_1"): 17, ("run_1", "run_2"): 3, ("run_2", "run_2"): 5},
+    "DIM_SUPPLIER": {("run_1", "run_1"): 13, ("run_1", "run_2"): 2, ("run_2", "run_2"): 3},
+    "DIM_PART": {("run_1", "run_1"): 37, ("run_1", "run_2"): 3, ("run_2", "run_2"): 6},
+    "DIM_DATE": {("run_1", "run_1"): 730},
+    "FACT_SALES": {("run_1", "run_1"): 500, ("run_2", "run_2"): 550},
+    "FACT_INVENTORY": {("run_1", "run_1"): 120, ("run_2", "run_2"): 132},
+}
+
+
 def source_totals(landing: Path, periods: list[str]) -> dict[str, Decimal]:
     """The same totals from the CSV files alone, each month with its own prices and costs."""
     out = dict.fromkeys(MART_TOTALS, Decimal(0))
@@ -145,7 +155,7 @@ def main(landing: Path, dbt: str) -> int:
                     raise RuntimeError(f"{e['entity']}: checks failed")
             run_sql("mark_loaded.sql", period, run_id)
             out = subprocess.run(
-                [dbt, "build", "--project-dir", str(project), "--profiles-dir", str(work), "--vars", f"{{period: '{period}'}}",
+                [dbt, "build", "--project-dir", str(project), "--profiles-dir", str(work), "--vars", f"{{period: '{period}', run_id: '{run_id}'}}",
                  "--target-path", str(work / "target"), "--log-path", str(work)],
                 capture_output=True, text=True, env={**os.environ, "DBT_SEND_ANONYMOUS_USAGE_STATS": "false"})
             print(f"  dbt: {out.stdout.strip().splitlines()[-1]}")
@@ -157,7 +167,10 @@ def main(landing: Path, dbt: str) -> int:
             run_sql("close_run.sql", period, run_id)
             return {t: cur.execute(f"SELECT COUNT(*) FROM SDG_DEV.{SCHEMAS.get(t.split('_')[0], 'BUSINESS_VAULT')}.{t}").fetchone()[0] for t in EXPECTED}
 
-        failures = 0
+        def mart() -> dict[str, list[tuple]]:
+            return {t: sorted(cur.execute(f"SELECT * FROM SDG_DEV.MART.{t}").fetchall(), key=repr) for t in AUDIT}
+
+        failures, mart_before = 0, None
         for i, (period, column) in enumerate([("202512", 0), ("202601", 1), ("202601", 1)]):
             print(f"Run {i + 1}: {period}")
             for table, count in run(period, f"run_{i + 1}").items():
@@ -169,6 +182,17 @@ def main(landing: Path, dbt: str) -> int:
                 ok = Decimal(str(value)) == expected
                 failures += not ok
                 print(f"  {'ok  ' if ok else 'FAIL'} {name}: {value}" + ("" if ok else f", expected {expected}"))
+            if i == 1:
+                mart_before = mart()
+                for table, expected in AUDIT.items():
+                    found = {(a, b): n for a, b, n in cur.execute(
+                        f"SELECT IFF(CREATED_AT < UPDATED_AT OR RUN_ID = 'run_1', 'run_1', 'run_2'), RUN_ID, COUNT(*) "
+                        f"FROM SDG_DEV.MART.{table} GROUP BY 1, 2").fetchall()}
+                    failures += found != expected
+                    print(f"  {'ok  ' if found == expected else 'FAIL'} {table} rows by run added and run changed: {found}")
+        same = mart() == mart_before
+        failures += not same
+        print("ok   the repeated run left the mart identical" if same else "FAIL the repeated run changed the mart", "(CREATED_AT, UPDATED_AT and RUN_ID included)")
         warnings = cur.execute(
             "SELECT RUN_ID, ENTITY, CHECK_NAME, FAILED_ROWS FROM SDG_DEV.CONTROL.CHECK_RESULT WHERE FAILED_ROWS > 0 ORDER BY 1, 2").fetchall()
         print("Warnings:", warnings)

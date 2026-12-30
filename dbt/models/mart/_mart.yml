@@ -40,6 +40,18 @@ models:
       - name: IS_CURRENT
         description: True for the newest version
         data_tests: [not_null]
+      - &created_at
+        name: CREATED_AT
+        description: "When the row was first added to this table (UTC)"
+        data_tests: [not_null]
+      - &updated_at
+        name: UPDATED_AT
+        description: "When a value of the row last changed (UTC); a run that changes nothing leaves it as it was"
+        data_tests: [not_null]
+      - &run_id
+        name: RUN_ID
+        description: "Run that added the row or last changed it, see CONTROL.PIPELINE_RUN"
+        data_tests: [not_null]
 
   - name: dim_supplier
     description: "Suppliers with full history (SCD2), one row per version"
@@ -77,6 +89,9 @@ models:
       - name: IS_CURRENT
         description: True for the newest version
         data_tests: [not_null]
+      - *created_at
+      - *updated_at
+      - *run_id
 
   - name: dim_part
     description: "Parts with full history (SCD2), one row per version"
@@ -114,6 +129,9 @@ models:
       - name: IS_CURRENT
         description: True for the newest version
         data_tests: [not_null]
+      - *created_at
+      - *updated_at
+      - *run_id
 
   - name: dim_date
     description: "Calendar, one row per day, whole years"
@@ -135,6 +153,9 @@ models:
         description: "Day of the week, 1 is Monday"
       - name: IS_WEEKEND
         description: True for Saturday and Sunday
+      - *created_at
+      - *updated_at
+      - *run_id
 
   - name: fact_sales
     description: "Sales, one row per order line"
@@ -203,6 +224,9 @@ models:
       - name: HAS_DATE_ANOMALY
         description: True if the source says the line arrived before it was shipped
         data_tests: [not_null]
+      - *created_at
+      - *updated_at
+      - *run_id
 
   - name: fact_inventory
     description: "Stock of each part at each supplier, one row per month. Do not add quantities up across months"
@@ -227,3 +251,6 @@ models:
       - name: STOCK_VALUE
         description: Available pieces times unit cost
         data_tests: [not_null]
+      - *created_at
+      - *updated_at
+      - *run_id

@@ -1,6 +1,7 @@
 -- One row per version of a part (SCD2). A version is valid from the first day of the month that delivered it.
 {{ config(materialized='table', schema='MART', tags=['sdg_monthly_load', 'mart']) }}
 
+{% call with_audit_columns(['PART_SK']) %}
 WITH versions AS (
   -- A corrected file for the same month adds a second row for that month: the last one loaded counts.
   SELECT *
@@ -26,3 +27,4 @@ SELECT
   LEAD(v.EFFECTIVE_FROM) OVER (PARTITION BY v.HK_PART ORDER BY v.EFFECTIVE_FROM) IS NULL AS IS_CURRENT
 FROM versions v
 JOIN {{ ref('hub_part') }} h ON h.HK_PART = v.HK_PART
+{% endcall %}

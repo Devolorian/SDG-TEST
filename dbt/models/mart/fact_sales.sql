@@ -1,6 +1,7 @@
 -- One row per order line. Customer, supplier and part point to the version in force in the month of the order.
 {{ config(materialized='table', schema='MART', tags=['sdg_monthly_load', 'mart']) }}
 
+{% call with_audit_columns(['ORDER_KEY', 'LINE_NUMBER']) %}
 WITH orders AS (
   SELECT *, DATE_TRUNC('MONTH', O_ORDERDATE)::DATE AS ORDER_MONTH
   FROM {{ ref('sat_order') }}
@@ -46,3 +47,4 @@ LEFT JOIN {{ ref('link_part_supplier') }} lps ON lps.HK_PART = b.HK_PART AND lps
 LEFT JOIN {{ ref('pit_part_supplier') }} pps ON pps.LK_PART_SUPPLIER = lps.LK_PART_SUPPLIER AND pps.AS_OF_DATE = o.ORDER_MONTH
 LEFT JOIN {{ ref('sat_part_supplier') }} c
   ON c.LK_PART_SUPPLIER = pps.LK_PART_SUPPLIER AND c.EFFECTIVE_FROM = pps.EFFECTIVE_FROM AND c.LOAD_DATETIME = pps.LOAD_DATETIME
+{% endcall %}

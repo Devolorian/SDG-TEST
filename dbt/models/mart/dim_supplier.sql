@@ -2,6 +2,7 @@
 -- Country and region show their latest names; the supplier's own move to another country is a new version.
 {{ config(materialized='table', schema='MART', tags=['sdg_monthly_load', 'mart']) }}
 
+{% call with_audit_columns(['SUPPLIER_SK']) %}
 WITH versions AS (
   -- A corrected file for the same month adds a second row for that month: the last one loaded counts.
   SELECT *
@@ -27,3 +28,4 @@ SELECT
 FROM versions v
 JOIN {{ ref('hub_supplier') }} h ON h.HK_SUPPLIER = v.HK_SUPPLIER
 LEFT JOIN {{ ref('nation_current') }} n ON n.NATION_KEY = v.S_NATIONKEY
+{% endcall %}

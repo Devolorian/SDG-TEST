@@ -160,7 +160,7 @@ class Pipeline:
         self._sql("mark_loaded.sql", period, run_id)
         if transform:
             if self.dbt:
-                self.dbt(period)
+                self.dbt(period, run_id)
             self._sql("close_run.sql", period, run_id)
 
     def _sql(self, name: str, period: str, run_id: str):
@@ -237,9 +237,9 @@ class Server:
                     raise
                 time.sleep(0.3)
 
-    def dbt(self, period: str, *args: str) -> None:
+    def dbt(self, period: str, run_id: str, *args: str) -> None:
         out = subprocess.run(
-            [dbt_executable(), "build", "--project-dir", str(self.project), "--profiles-dir", str(self.work), "--vars", f"{{period: '{period}'}}",
+            [dbt_executable(), "build", "--project-dir", str(self.project), "--profiles-dir", str(self.work), "--vars", f"{{period: '{period}', run_id: '{run_id}'}}",
              "--target-path", str(self.work / "target"), "--log-path", str(self.work), *args],
             capture_output=True, text=True, env={**os.environ, "DBT_SEND_ANONYMOUS_USAGE_STATS": "false"})
         if out.returncode:

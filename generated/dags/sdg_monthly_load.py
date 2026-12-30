@@ -224,7 +224,7 @@ with DAG(
             should_detach_multiple_parents_tests=True,  # a test that compares two models waits for both
         ),
         execution_config=ExecutionConfig(dbt_executable_path=os.environ.get("DBT_EXECUTABLE", "dbt")),
-        operator_args={"vars": {"period": PERIOD}},
+        operator_args={"vars": {"period": PERIOD, "run_id": "{{ run_id }}"}},
     )
 
     close_run = SQLExecuteQueryOperator(task_id="close_run", sql="sdg_monthly_load/close_run.sql", **SQL)

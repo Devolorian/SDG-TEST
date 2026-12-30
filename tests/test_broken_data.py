@@ -296,8 +296,8 @@ def test_transform_interrupted_halfway_then_repeated(vault):
     vault.run(DEC)
     vault.deliver(jan)
 
-    def dies_after_customer(period):
-        vault.server.dbt(period, "--select", "+hub_customer", "+sat_customer")
+    def dies_after_customer(period, run_id):
+        vault.server.dbt(period, run_id, "--select", "+hub_customer", "+sat_customer")
         raise Stopped({"transform": "worker killed"})
 
     vault.dbt = dies_after_customer
@@ -341,3 +341,5 @@ def test_wrong_value_loaded_then_corrected_file_for_the_same_month(vault):
     overlaps = vault.query("SELECT COUNT(*) FROM (SELECT CUSTOMER_KEY FROM SDG_DEV.MART.DIM_CUSTOMER WHERE IS_CURRENT "
                            "GROUP BY 1 HAVING COUNT(*) > 1)")
     assert overlaps == [(0,)]
+    touched = vault.query("SELECT CUSTOMER_KEY, VALID_FROM = '2026-01-01', CREATED_AT < UPDATED_AT FROM SDG_DEV.MART.DIM_CUSTOMER WHERE RUN_ID = 'run_3'")
+    assert touched == [(int(key), True, True)]  # the correction changed this one row and kept its CREATED_AT

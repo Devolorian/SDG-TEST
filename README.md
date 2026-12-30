@@ -62,6 +62,7 @@ The DAG reads `dbt/target/manifest.json`, so run `dbt deps` and `dbt parse` afte
 - **Facts point to the version in force in the month of the order or of the stock.** A December sale keeps the December price of the part after January changes it.
 - **Amounts are not rounded per line.** The source rounds once per order. Added up and then rounded, the lines give `o_totalprice` for all 210 orders; rounded per line, many orders would be off by a cent.
 - **These models are rebuilt on every run** from the vault, so a repeated run gives the same rows. With large data, the facts would become incremental.
+- **Every mart table has `CREATED_AT`, `UPDATED_AT` (UTC) and `RUN_ID`**, the run that added the row or last changed it (`CONTROL.PIPELINE_RUN`). The rebuild compares each row with the previous table and keeps the three values when nothing changed (`dbt/macros/with_audit_columns.sql`), so a repeated run leaves the mart identical. When a new version closes an old one, the old row gets a new `UPDATED_AT`. Dropping a mart table restarts these values. The vault has no `UPDATED_AT`, because its rows are only added: `LOAD_DATETIME` is enough there.
 - **An order dated before the first delivered month** has no version to point to. Its keys stay empty and the `not_null` tests stop the run.
 
 ## Run Airflow locally
@@ -137,7 +138,7 @@ Not detected: a wrong but well-formed value that no rule covers, such as a custo
 
 - `pytest`: 22 kinds of metadata mistakes, a second source with the same table name, new and disabled tables, environments, scheduling, file checks.
 - Airflow 3.4.1 with Cosmos 1.16.1 reads the DAG: 118 tasks, no import errors.
-- `tests/emulator_run.py` runs 202512, 202601 and 202601 again on fakesnow, a local Snowflake emulator, with dbt 1.12.8 and AutomateDV 0.12.0. All 20 vault tables, the Business Vault and the mart match the expected row counts, and 102 dbt tests pass in each run. Net sales, sales with tax, supply cost and stock value equal the same sums calculated from the CSV files alone.
+- `tests/emulator_run.py` runs 202512, 202601 and 202601 again on fakesnow, a local Snowflake emulator, with dbt 1.12.8 and AutomateDV 0.12.0. All 20 vault tables, the Business Vault and the mart match the expected row counts, and 120 dbt tests pass in each run. The repeated run leaves every mart row identical, `UPDATED_AT` included. Net sales, sales with tax, supply cost and stock value equal the same sums calculated from the CSV files alone.
 - On the real Snowflake account (2026-12-30), the DAG ran in local Airflow for 202512, 202601 and 202601 again. All 118 tasks passed on the first try each time, the row counts and sales amounts match the emulator, and the repeated run changed nothing. Every table and column in the Business Vault and the mart has its comment.
 
 To start again from December, drop the schemas `RAW_TPCH`, `STAGING`, `RAW_VAULT`, `BUSINESS_VAULT`, `MART` and `CONTROL`: the order guard stops an older period after a newer one.
