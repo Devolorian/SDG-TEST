@@ -155,6 +155,9 @@ def _entity_problems(doc: Document, docs: dict[str, Document], pipelines: dict, 
         say(["source", "path"], f"'{path}' must be a relative path with {{period}} as its only placeholder")
     if e["pipeline"] not in pipelines:
         say(["pipeline"], f"pipeline '{e['pipeline']}' does not exist.{_hint(e['pipeline'], pipelines)}")
+    others = {name: layer for layer, name in platform["schemas"].items() if layer != "raw"}
+    if raw_schema(platform, e) in others:  # for example RAW_{source} with the system VAULT
+        say(["source", "system"], f"raw schema '{raw_schema(platform, e)}' is already the {others[raw_schema(platform, e)]} schema in platform.yml")
     if e["source"]["format"] not in platform["formats"]:
         say(["source", "format"], f"format '{e['source']['format']}' is not in platform.yml.{_hint(e['source']['format'], platform['formats'])}")
     known(["primary_key"], e["primary_key"])
@@ -261,7 +264,7 @@ def _shared_problems(docs: list[Document]) -> list[str]:
         e = doc.data
         types = {c["name"]: c["type"] for c in e["columns"]}
         for store, key, path, what in (
-            (tables, e["target"]["table"], ["target", "table"], "table"),
+            (tables, f"{e['source']['system']}.{e['target']['table']}", ["target", "table"], "table"),
             (paths, e["source"]["path"], ["source", "path"], "source file"),
         ):
             if key in store:
@@ -283,6 +286,11 @@ def _shared_problems(docs: list[Document]) -> list[str]:
             if shape != first[0]:
                 out.append(doc.problem(["vault", "links", link], f"hubs or dependent keys differ from the definition in {first[1]}"))
     return out
+
+
+def raw_schema(platform: dict, entity: dict) -> str:
+    """Each source system has its own schema, so two systems can deliver tables with the same name."""
+    return platform["schemas"]["raw"].replace("{source}", entity["source"]["system"])
 
 
 def hub_key_names(hub: str, cols: list[str]) -> list[str]:

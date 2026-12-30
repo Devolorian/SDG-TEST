@@ -7,7 +7,7 @@
       "entity": "customer",
       "source": "{period}/customer.csv",
       "format": "csv_utf8",
-      "target": "SDG_DEV.RAW.CUSTOMER",
+      "target": "SDG_DEV.RAW_TPCH.CUSTOMER",
       "load_type": "full_snapshot",
       "columns": {
         "c_custkey": "integer",
@@ -61,7 +61,7 @@
       "entity": "lineitem",
       "source": "{period}/lineitem.csv",
       "format": "csv_utf8",
-      "target": "SDG_DEV.RAW.LINEITEM",
+      "target": "SDG_DEV.RAW_TPCH.LINEITEM",
       "load_type": "incremental",
       "columns": {
         "l_orderkey": "integer",
@@ -133,7 +133,7 @@
       "entity": "nation",
       "source": "{period}/nation.csv",
       "format": "csv_utf8",
-      "target": "SDG_DEV.RAW.NATION",
+      "target": "SDG_DEV.RAW_TPCH.NATION",
       "load_type": "full_snapshot",
       "columns": {
         "n_nationkey": "integer",
@@ -183,7 +183,7 @@
       "entity": "orders",
       "source": "{period}/orders.csv",
       "format": "csv_utf8",
-      "target": "SDG_DEV.RAW.ORDERS",
+      "target": "SDG_DEV.RAW_TPCH.ORDERS",
       "load_type": "incremental",
       "columns": {
         "o_orderkey": "integer",
@@ -238,7 +238,7 @@
       "entity": "part",
       "source": "{period}/part.csv",
       "format": "csv_utf8",
-      "target": "SDG_DEV.RAW.PART",
+      "target": "SDG_DEV.RAW_TPCH.PART",
       "load_type": "full_snapshot",
       "columns": {
         "p_partkey": "integer",
@@ -287,7 +287,7 @@
       "entity": "partsupp",
       "source": "{period}/partsupp.csv",
       "format": "csv_utf8",
-      "target": "SDG_DEV.RAW.PARTSUPP",
+      "target": "SDG_DEV.RAW_TPCH.PARTSUPP",
       "load_type": "full_snapshot",
       "columns": {
         "ps_partkey": "integer",
@@ -344,7 +344,7 @@
       "entity": "region",
       "source": "{period}/region.csv",
       "format": "csv_utf8",
-      "target": "SDG_DEV.RAW.REGION",
+      "target": "SDG_DEV.RAW_TPCH.REGION",
       "load_type": "full_snapshot",
       "columns": {
         "r_regionkey": "integer",
@@ -387,7 +387,7 @@
       "entity": "supplier",
       "source": "{period}/supplier.csv",
       "format": "csv_utf8",
-      "target": "SDG_DEV.RAW.SUPPLIER",
+      "target": "SDG_DEV.RAW_TPCH.SUPPLIER",
       "load_type": "full_snapshot",
       "columns": {
         "s_suppkey": "integer",

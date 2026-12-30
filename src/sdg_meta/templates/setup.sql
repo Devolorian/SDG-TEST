@@ -1,7 +1,10 @@
 -- [[ banner ]]
 -- Objects shared by all entities. Safe to run again.
+[% for system, schema in raw_schemas.items() -%]
+CREATE SCHEMA IF NOT EXISTS [[ db ]].[[ schema ]];
+COMMENT ON SCHEMA [[ db ]].[[ schema ]] IS [[ ("Source files of " ~ system ~ " as delivered, all values as text") | q ]];
+[% endfor %]
 [% for s, text in (
-  ("raw", "Source files as delivered, all values as text"),
   ("staging", "Typed values and Data Vault hashes of the period being loaded"),
   ("raw_vault", "Data Vault 2.0: hubs, links and satellites with full history"),
   ("business_vault", "Data Vault helpers and business rules built from the Raw Vault"),
@@ -11,21 +14,24 @@
 CREATE SCHEMA IF NOT EXISTS [[ db ]].[[ schemas[s] ]];
 COMMENT ON SCHEMA [[ db ]].[[ schemas[s] ]] IS [[ text | q ]];
 [% endfor %]
+-- Each source system has its own stage and file formats next to its tables.
+[% for schema in raw_schemas.values() %]
 [% if landing.mode == "local" -%]
-CREATE STAGE IF NOT EXISTS [[ stage ]];
+CREATE STAGE IF NOT EXISTS [[ db ]].[[ schema ]].[[ landing.stage ]];
 [% else -%]
-CREATE STAGE IF NOT EXISTS [[ stage ]]
+CREATE STAGE IF NOT EXISTS [[ db ]].[[ schema ]].[[ landing.stage ]]
   URL = [[ (landing.root ~ "/") | q ]]
   STORAGE_INTEGRATION = [[ landing.storage_integration ]];
 [% endif %]
 [% for name, f in formats.items() -%]
-CREATE OR REPLACE FILE FORMAT [[ db ]].[[ schemas.raw ]].[[ name | upper ]]
+CREATE OR REPLACE FILE FORMAT [[ db ]].[[ schema ]].[[ name | upper ]]
   TYPE = CSV
   SKIP_HEADER = 1
   FIELD_DELIMITER = [[ f.delimiter | q ]]
   FIELD_OPTIONALLY_ENCLOSED_BY = [[ f.quote | q ]]
   ESCAPE_UNENCLOSED_FIELD = NONE
   ENCODING = [[ f.encoding | q ]];
+[% endfor %]
 [% endfor %]
 CREATE TABLE IF NOT EXISTS [[ control ]].PIPELINE_RUN (
   PIPELINE VARCHAR, RUN_ID VARCHAR, PERIOD VARCHAR, STATUS VARCHAR,
@@ -40,5 +46,5 @@ CREATE TABLE IF NOT EXISTS [[ control ]].CHECK_RESULT (
   SEVERITY VARCHAR, FAILED_ROWS NUMBER(38, 0), CHECKED_AT TIMESTAMP_NTZ
 );
 COMMENT ON TABLE [[ control ]].PIPELINE_RUN IS 'One row per pipeline run: period, status, start and last update (UTC)';
-COMMENT ON TABLE [[ control ]].LOAD_LOG IS 'One row per file loaded in a run: source file and number of rows in RAW';
+COMMENT ON TABLE [[ control ]].LOAD_LOG IS 'One row per file loaded in a run: source file and number of rows in its raw table';
 COMMENT ON TABLE [[ control ]].CHECK_RESULT IS 'One row per data check in a run: severity and number of rows that break the rule';

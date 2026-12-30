@@ -21,7 +21,7 @@ FROM (
     [[ positions ]]
   FROM @[[ stage ]]/[[ file ]] t
 )
-FILE_FORMAT = (FORMAT_NAME = '[[ db ]].[[ schemas.raw ]].[[ e.source.format | upper ]]')
+FILE_FORMAT = (FORMAT_NAME = '[[ db ]].[[ raw_schema ]].[[ e.source.format | upper ]]')
 ON_ERROR = ABORT_STATEMENT
 FORCE = TRUE;
 DELETE FROM [[ control ]].LOAD_LOG

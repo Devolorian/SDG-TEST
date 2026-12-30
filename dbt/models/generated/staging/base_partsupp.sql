@@ -13,5 +13,5 @@ SELECT
   'TPCH.PARTSUPP' AS RECORD_SOURCE,
   _LOADED_AT AS LOAD_DATETIME,
   TO_DATE(_PERIOD || '01', 'YYYYMMDD') AS EFFECTIVE_FROM
-FROM {{ source('raw', 'PARTSUPP') }}
+FROM {{ source('raw_tpch', 'PARTSUPP') }}
 WHERE _PERIOD = '{{ load_period() }}'

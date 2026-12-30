@@ -8,7 +8,7 @@ from pathlib import Path
 from jinja2 import Environment, PackageLoader, StrictUndefined
 
 from . import snowflake
-from .loader import Metadata, dependencies, hub_key_names, satellite_columns
+from .loader import Metadata, dependencies, hub_key_names, raw_schema, satellite_columns
 
 RUN_ID = "{{ run_id }}"
 EXECUTION = ("retries", "retry_delay_minutes", "timeout_minutes")
@@ -42,7 +42,9 @@ def period_expression(pipeline: dict) -> str:
 
 def _checks(entity: dict, meta: Metadata) -> list[dict]:
     """Automatic checks for every entity, then the ones listed in its file."""
-    raw = f"{meta.env['database']}.{meta.platform['schemas']['raw']}"
+    def raw_table(e: dict) -> str:
+        return f"{meta.env['database']}.{raw_schema(meta.platform, e)}.{e['target']['table']}"
+
     up = str.upper
     types = {c["name"]: c["type"] for c in entity["columns"]}
     keys = [up(k) for k in entity["primary_key"]]
@@ -60,7 +62,7 @@ def _checks(entity: dict, meta: Metadata) -> list[dict]:
         out.append({"name": "values_match_types", "severity": "error", "sql": f"SELECT COUNT_IF({bad}) FROM loaded"})
     if entity["load"]["type"] == "full_snapshot":
         # A snapshot should still hold every key of the previous one. Deletions are reported, not applied.
-        table = f"{raw}.{entity['target']['table']}"
+        table = raw_table(entity)
         key_sql = ", ".join(f"{snowflake.try_cast(k, types[k.lower()])} AS {k}" for k in keys)
         out.append({"name": "keys_missing_since_previous_period", "severity": "warn", "sql": (
             f"SELECT COUNT(*) FROM (SELECT {key_sql} FROM {table} WHERE _PERIOD = "
@@ -75,7 +77,7 @@ def _checks(entity: dict, meta: Metadata) -> list[dict]:
             pairs = list(zip(check["foreign_key"], parent["primary_key"]))
             pkeys = ", ".join(f"{snowflake.try_cast(up(p), ptypes[p])} AS {up(p)}" for _, p in pairs)
             sql = (
-                f"SELECT COUNT(*) FROM (SELECT DISTINCT {pkeys} FROM {raw}.{parent['target']['table']} WHERE _PERIOD = '{meta.period}') p "
+                f"SELECT COUNT(*) FROM (SELECT DISTINCT {pkeys} FROM {raw_table(parent)} WHERE _PERIOD = '{meta.period}') p "
                 f"LEFT JOIN typed c ON {' AND '.join(f'c.{up(c)} = p.{up(p)}' for c, p in pairs)} WHERE c.{up(pairs[0][0])} IS NULL")
         else:
             parent = meta.entities[check["references"]]
@@ -85,7 +87,7 @@ def _checks(entity: dict, meta: Metadata) -> list[dict]:
             op = "=" if parent["load"]["type"] == "full_snapshot" else "<="
             pkeys = ", ".join(f"{snowflake.try_cast(up(p), ptypes[p])} AS {up(p)}" for _, p in pairs)
             sql = (
-                f"SELECT COUNT(*) FROM typed c LEFT JOIN (SELECT DISTINCT {pkeys} FROM {raw}.{parent['target']['table']} "
+                f"SELECT COUNT(*) FROM typed c LEFT JOIN (SELECT DISTINCT {pkeys} FROM {raw_table(parent)} "
                 f"WHERE _PERIOD {op} '{meta.period}') p ON {' AND '.join(f'p.{up(p)} = c.{up(c)}' for c, p in pairs)} "
                 f"WHERE {' AND '.join(f'c.{up(c)} IS NOT NULL' for c, _ in pairs)} AND p.{up(pairs[0][1])} IS NULL")
         out.append({"name": check["name"], "severity": check.get("severity", "error"), "sql": sql})
@@ -158,6 +160,11 @@ def _descriptions(entities: list[dict]) -> tuple[dict[str, str], dict[str, str]]
     return staging, dict(sorted(vault.items()))
 
 
+def _raw_schemas(platform: dict, entities: list[dict]) -> dict[str, str]:
+    """Source system -> its raw schema, for the systems these entities come from."""
+    return {e["source"]["system"]: raw_schema(platform, e) for e in sorted(entities, key=lambda e: e["source"]["system"])}
+
+
 def render(meta: Metadata, env_name: str) -> dict[str, str]:
     platform, jinja = meta.platform, _jinja()
     meta.env = env = platform["environments"][env_name]
@@ -165,7 +172,7 @@ def render(meta: Metadata, env_name: str) -> dict[str, str]:
     files: dict[str, str] = {}
     base = {
         "env": env, "env_name": env_name, "db": env["database"], "schemas": schemas, "landing": landing, "formats": platform["formats"],
-        "stage": f"{env['database']}.{schemas['raw']}.{landing['stage']}", "control": f"{env['database']}.{schemas['control']}",
+        "control": f"{env['database']}.{schemas['control']}",
         "run_id": RUN_ID,
     }
 
@@ -178,11 +185,12 @@ def render(meta: Metadata, env_name: str) -> dict[str, str]:
         entities = [meta.entities[n] for n in sorted(meta.entities) if meta.entities[n]["pipeline"] == pname]
         if not entities:
             continue
+        raw_schemas = _raw_schemas(platform, entities)
         if landing["mode"] != "local":  # only a local folder can be unpacked; cloud storage receives single files
             pipeline = {**pipeline, "archive": None}
         period = meta.period = period_expression(pipeline)
         source = f"metadata/pipelines/{pname}.yml"
-        ctx = {"pipeline": {"archive": None, "tags": [], "max_active_tasks": 8, **pipeline}, "period": period}
+        ctx = {"pipeline": {"archive": None, "tags": [], "max_active_tasks": 8, **pipeline}, "period": period, "raw_schemas": raw_schemas}
         for name in ("setup", "guard_period_order", "open_run"):
             put(f"generated/sql/{pname}/{name}.sql", f"{name}.sql", source, **ctx)
         put(f"generated/sql/{pname}/mark_loaded.sql", "set_status.sql", source, status="LOADED", **ctx)
@@ -194,8 +202,9 @@ def render(meta: Metadata, env_name: str) -> dict[str, str]:
             entity_pipes.setdefault(pname, set()).add(name)
             file = e["source"]["path"].replace("{period}", period)
             folder = f"{pname}/{name}"
-            args = {**ctx, "e": e, "file": file, "folder": file.rsplit("/", 1)[0] if "/" in file else "",
-                    "table": f"{env['database']}.{schemas['raw']}.{e['target']['table']}"}
+            schema = raw_schema(platform, e)
+            args = {**ctx, "e": e, "raw_schema": schema, "stage": f"{env['database']}.{schema}.{landing['stage']}", "file": file, "folder": file.rsplit("/", 1)[0] if "/" in file else "",
+                    "table": f"{env['database']}.{schema}.{e['target']['table']}"}
             args["positions"] = ", ".join(f"t.${i}" for i in range(1, len(e["columns"]) + 1))
             origin = f"metadata/entities/{name}.yml"
             checks = _checks(e, meta)
@@ -223,7 +232,7 @@ def render(meta: Metadata, env_name: str) -> dict[str, str]:
             })
             tags = [pname, name]
             key_columns, hashed = _staging(e)
-            put(f"dbt/models/generated/staging/base_{name}.sql", "base.sql", origin, e=e, key_columns=key_columns,
+            put(f"dbt/models/generated/staging/base_{name}.sql", "base.sql", origin, e=e, raw_schema=schema, key_columns=key_columns,
                 record_source=f"{e['source']['system']}.{e['target']['table']}", tags=_py(tags))
             put(f"dbt/models/generated/staging/stg_{name}.sql", "stage.sql", origin, e=e, hashed=_hashes(hashed), tags=_py(tags))
 
@@ -237,7 +246,8 @@ def render(meta: Metadata, env_name: str) -> dict[str, str]:
 
     put("generated/dbt/profiles.yml", "profiles.yml", "metadata/platform.yml")
     entities = [meta.entities[n] for n in sorted(meta.entities)]
-    put("dbt/models/generated/staging/_sources.yml", "sources.yml", "metadata/entities", entities=entities)
+    put("dbt/models/generated/staging/_sources.yml", "sources.yml", "metadata/entities", entities=entities,
+        raw_schemas=_raw_schemas(platform, entities))
     for folder, descriptions in zip(("staging", "raw_vault"), _descriptions(entities)):
         put(f"dbt/models/generated/{folder}/_models.yml", "models.yml", "metadata/entities", descriptions=descriptions)
     for model, (macro, args, stages) in _vault_models(entities).items():

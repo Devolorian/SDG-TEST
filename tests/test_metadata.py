@@ -54,14 +54,16 @@ def test_committed_files_are_up_to_date():
     ("entities/customer.yml", "description:", "entity: customer\ndescription:", "customer.yml:2: not valid YAML: key 'entity' is repeated"),
     ("entities/customer.yml", "columns:", "columns: [", "customer.yml"),
     ("entities/customer.yml", "entity: customer", "entity: client", "must match the file name"),
-    ("entities/customer.yml", "table: CUSTOMER", "table: NATION", "table 'NATION' is already used by"),
+    ("entities/customer.yml", "table: CUSTOMER", "table: NATION", "table 'TPCH.NATION' is already used by"),
     ("entities/customer.yml", "{name: c_nationkey, type: integer}", "{name: c_nationkey, type: string}", "would get a different hash"),
     ("entities/customer.yml", "{hub: customer}", "{hub: client}", "hub 'client' is not in this file's 'vault.hubs'"),
     ("entities/nation.yml", "description:", "enabled: false\ndescription:", "entity 'nation' is disabled"),
     ("entities/region.yml", "vault:", "depends_on: [lineitem]\nvault:", "in a circle"),
     ("entities/orders.yml", "references: customer}", "references: customer, expression: 1=1}", "set either 'foreign_key'"),
     ("entities/orders.yml", "references: customer}", "references: customer}\n  - {name: x, expression: 1=1, every_parent: true}", "'every_parent' is only used with 'foreign_key'"),
-    ("platform.yml", "raw: RAW", "raw: raw data", "platform.yml"),
+    ("platform.yml", "raw: RAW_{source}", "raw: raw data", "platform.yml"),
+    ("platform.yml", "raw: RAW_{source}", "raw: RAW", "platform.yml"),
+    ("entities/customer.yml", "system: TPCH", "system: VAULT", "raw schema 'RAW_VAULT' is already the raw_vault schema"),
 ])
 def test_bad_metadata_stops_the_build(project, capsys, file, old, new, expected):
     edit(project, file, old, new)
@@ -106,6 +108,28 @@ checks:
     assert "dbt/models/generated/raw_vault/link_promo_part.sql" in after
 
 
+def test_second_source_may_use_the_same_table_name(project):
+    text = (project / "metadata/entities/customer.yml").read_text()
+    crm = (text.replace("entity: customer", "entity: crm_customer").replace("system: TPCH", "system: CRM")
+           .replace("pipeline: sdg_monthly_load", "pipeline: crm_load").replace("{period}/customer.csv", "crm/{period}/customer.csv")
+           .replace("    customer: {hub: customer}", "    customer_crm: {hub: customer}").split("checks:")[0])
+    (project / "metadata/entities/crm_customer.yml").write_text(crm)
+    pipe = (project / f"metadata/pipelines/{PIPE}.yml").read_text()
+    (project / "metadata/pipelines/crm_load.yml").write_text(pipe.replace(PIPE, "crm_load", 1).replace("{period}_sample", "{period}_crm"))
+    files = build(project)
+    own, other = files["generated/sql/crm_load/crm_customer/load.sql"], files[f"generated/sql/{PIPE}/customer/load.sql"]
+    assert "COPY INTO SDG_DEV.RAW_CRM.CUSTOMER" in own and "@SDG_DEV.RAW_CRM.LANDING/" in own and "RAW_TPCH" not in own
+    assert "COPY INTO SDG_DEV.RAW_TPCH.CUSTOMER" in other and "RAW_CRM" not in other
+    assert "CREATE SCHEMA IF NOT EXISTS SDG_DEV.RAW_CRM;" in files["generated/sql/crm_load/setup.sql"]
+    assert "source('raw_crm', 'CUSTOMER')" in files["dbt/models/generated/staging/base_crm_customer.sql"]
+    sources = yaml.safe_load(files["dbt/models/generated/staging/_sources.yml"])["sources"]
+    assert [(s["schema"], len(s["tables"])) for s in sources] == [("RAW_CRM", 1), ("RAW_TPCH", 8)]
+    # The vault still shares one namespace: the build refuses a repeated satellite name instead of mixing two sources.
+    (project / "metadata/entities/crm_customer.yml").write_text(crm.replace("customer_crm: {hub", "customer: {hub"))
+    with pytest.raises(MetadataError, match="satellite 'customer' is already defined"):
+        load(project)
+
+
 def test_metadata_changes_reach_every_layer(project):
     edit(project, "entities/customer.yml", "vault:", "execution: {retries: 5}\ndepends_on: [region]\nvault:")
     edit(project, "entities/customer.yml", "  - {name: c_comment", "  - {name: c_email, type: string}\n  - {name: c_comment")
@@ -129,7 +153,7 @@ def test_environment_schedule_and_cloud_landing_come_from_metadata(project):
     edit(project, f"pipelines/{PIPE}.yml", "schedule: null", 'schedule: "0 6 3 * *"')
     files = build(project, "prod")
     text = "\n".join(files.values())
-    assert "SDG_PROD.RAW.CUSTOMER" in text and "SDG_DEV" not in text and "SDG_MCP" not in text
+    assert "SDG_PROD.RAW_TPCH.CUSTOMER" in text and "SDG_DEV" not in text and "SDG_MCP" not in text
     assert "logical_date.subtract(months=1)" in files[DAG] and "unpack_archive" not in files[DAG]
     assert f"generated/sql/{PIPE}/customer/upload.sql" not in files and "upload_customer" not in files[DAG]
     setup = files[f"generated/sql/{PIPE}/setup.sql"]

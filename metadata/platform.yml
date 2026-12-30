@@ -22,7 +22,7 @@ environments:
       storage_integration: SDG_S3_LANDING
 
 schemas:
-  raw: RAW
+  raw: RAW_{source}                # one per source system: source.system TPCH gives RAW_TPCH
   staging: STAGING
   raw_vault: RAW_VAULT
   business_vault: BUSINESS_VAULT

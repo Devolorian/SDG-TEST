@@ -35,7 +35,7 @@ def stopped(pipeline, files) -> dict[str, str]:
 
 
 def raw_rows(pipeline, table, period):
-    return pipeline.query(f"SELECT COUNT(*) FROM SDG_DEV.RAW.{table} WHERE _PERIOD = '{period}'")[0][0]
+    return pipeline.query(f"SELECT COUNT(*) FROM SDG_DEV.RAW_TPCH.{table} WHERE _PERIOD = '{period}'")[0][0]
 
 
 def replace_text(name, old, new):
@@ -150,7 +150,7 @@ def test_harmless_differences_are_accepted(pipeline):
     files.set("part", 1, "p_retailprice", " 100.5000 ")
     pipeline.deliver(files)
     pipeline.run(JAN)
-    assert pipeline.query("SELECT R_COMMENT FROM SDG_DEV.RAW.REGION ORDER BY _ROW_NUMBER LIMIT 1")[0][0] == comment
+    assert pipeline.query("SELECT R_COMMENT FROM SDG_DEV.RAW_TPCH.REGION ORDER BY _ROW_NUMBER LIMIT 1")[0][0] == comment
 
 
 def test_warnings_are_recorded_and_do_not_stop_the_run(pipeline):

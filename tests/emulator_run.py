@@ -173,7 +173,7 @@ def main(landing: Path, dbt: str) -> int:
             "SELECT RUN_ID, ENTITY, CHECK_NAME, FAILED_ROWS FROM SDG_DEV.CONTROL.CHECK_RESULT WHERE FAILED_ROWS > 0 ORDER BY 1, 2").fetchall()
         print("Warnings:", warnings)
         bare = cur.execute("SELECT table_schema, table_name FROM SDG_DEV.INFORMATION_SCHEMA.TABLES WHERE table_schema IN "
-                           "('RAW', 'STAGING', 'RAW_VAULT', 'BUSINESS_VAULT', 'MART', 'CONTROL') AND COALESCE(comment, '') = ''").fetchall()
+                           "('RAW_TPCH', 'STAGING', 'RAW_VAULT', 'BUSINESS_VAULT', 'MART', 'CONTROL') AND COALESCE(comment, '') = ''").fetchall()
         failures += len(bare)
         print("Without a comment:", bare)
         print("Versions valid from:", cur.execute(

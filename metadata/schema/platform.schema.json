@@ -21,7 +21,7 @@
     "schemas": {
       "type": "object", "additionalProperties": false, "required": ["raw", "staging", "raw_vault", "business_vault", "mart", "control"],
       "properties": {
-        "raw": {"$ref": "#/$defs/object"}, "staging": {"$ref": "#/$defs/object"},
+        "raw": {"type": "string", "pattern": "^([A-Z][A-Z0-9_]*)?\\{source\\}[A-Z0-9_]*$", "description": "One schema per source system; must contain {source}"}, "staging": {"$ref": "#/$defs/object"},
         "raw_vault": {"$ref": "#/$defs/object"}, "business_vault": {"$ref": "#/$defs/object"}, "mart": {"$ref": "#/$defs/object"}, "control": {"$ref": "#/$defs/object"}
       }
     },

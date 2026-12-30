@@ -12,7 +12,7 @@
     "source": {
       "type": "object", "additionalProperties": false, "required": ["system", "path", "format"],
       "properties": {
-        "system": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*$", "description": "Prefix of RECORD_SOURCE"},
+        "system": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*$", "description": "Source system: names the raw schema and starts RECORD_SOURCE"},
         "path": {"type": "string", "pattern": "^[A-Za-z0-9_.{}/-]*\\{period\\}[A-Za-z0-9_.{}/-]*$", "description": "Path under the landing root; must contain {period}"},
         "format": {"$ref": "#/$defs/name", "description": "Name of a format in platform.yml"}
       }

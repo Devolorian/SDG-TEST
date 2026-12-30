@@ -9,5 +9,5 @@ SELECT
 [% endfor %]  '[[ record_source ]]' AS RECORD_SOURCE,
   _LOADED_AT AS LOAD_DATETIME,
   TO_DATE(_PERIOD || '01', 'YYYYMMDD') AS EFFECTIVE_FROM
-FROM {{ source('raw', '[[ e.target.table ]]') }}
+FROM {{ source('[[ raw_schema | lower ]]', '[[ e.target.table ]]') }}
 WHERE _PERIOD = '{{ load_period() }}'

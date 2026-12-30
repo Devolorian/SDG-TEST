@@ -1,10 +1,12 @@
 # [[ banner ]]
 version: 2
 sources:
-  - name: raw
+[% for system, schema in raw_schemas.items() %]
+  - name: [[ schema | lower ]]
     database: "{{ target.database }}"
-    schema: [[ schemas.raw ]]
+    schema: [[ schema ]]
     tables:
-[% for e in entities %]      - name: [[ e.target.table ]]
+[% for e in entities if e.source.system == system %]      - name: [[ e.target.table ]]
         description: [[ e.description | tojson ]]
+[% endfor %]
 [% endfor -%]

@@ -96,6 +96,7 @@ Port 8080 is taken: change `AIRFLOW_PORT` in `.env`. Airflow and dbt share one i
 
 ## Design choices
 
+- **One raw schema per source system.** `source.system: TPCH` gives `RAW_TPCH`, with its own tables, stage and file format. A second source can deliver its own `CUSTOMER` without touching this one. The pattern `RAW_{source}` is set once in `platform.yml`. Staging, vault and satellite names are still shared: a second source needs its own entity and satellite names (`crm_customer`, `customer_crm`), and the build stops on a repeated one. Hubs join sources by key, so two systems whose key 1 means different customers also need separate hubs.
 - **RAW is text, types come later.** The January files write `2091.2` where December has `2091.20`. Casting before hashing keeps these equal, so the second load finds the 11 real changes and no false ones.
 - **History starts on the first day of the period**, not on the day of the run (`EFFECTIVE_FROM`).
 - **Hubs collect keys from every table that has them.** `hub_nation` reads nation, customer and supplier, so no table has to be loaded first.
@@ -134,9 +135,9 @@ Not detected: a wrong but well-formed value that no rule covers, such as a custo
 
 ## How it was tested
 
-- `pytest`: 19 kinds of metadata mistakes, new and disabled tables, environments, scheduling, file checks.
+- `pytest`: 22 kinds of metadata mistakes, a second source with the same table name, new and disabled tables, environments, scheduling, file checks.
 - Airflow 3.4.1 with Cosmos 1.16.1 reads the DAG: 118 tasks, no import errors.
 - `tests/emulator_run.py` runs 202512, 202601 and 202601 again on fakesnow, a local Snowflake emulator, with dbt 1.12.8 and AutomateDV 0.12.0. All 20 vault tables, the Business Vault and the mart match the expected row counts, and 102 dbt tests pass in each run. Net sales, sales with tax, supply cost and stock value equal the same sums calculated from the CSV files alone.
 - On the real Snowflake account (2026-12-30), the DAG ran in local Airflow for 202512, 202601 and 202601 again. All 118 tasks passed on the first try each time, the row counts and sales amounts match the emulator, and the repeated run changed nothing. Every table and column in the Business Vault and the mart has its comment.
 
-To start again from December, drop the schemas `RAW`, `STAGING`, `RAW_VAULT`, `BUSINESS_VAULT`, `MART` and `CONTROL`: the order guard stops an older period after a newer one.
+To start again from December, drop the schemas `RAW_TPCH`, `STAGING`, `RAW_VAULT`, `BUSINESS_VAULT`, `MART` and `CONTROL`: the order guard stops an older period after a newer one.
