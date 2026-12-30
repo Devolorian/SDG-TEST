@@ -358,7 +358,7 @@ def test_same_customer_number_in_a_second_source_does_not_double_sales(vault):
     # The hub as it looks once another system has delivered customers with the same numbers.
     vault.query("INSERT INTO SDG_DEV.RAW_VAULT.HUB_CUSTOMER (HK_CUSTOMER, SOURCE_KEY, CUSTOMER_KEY, LOAD_DATETIME, RECORD_SOURCE) "
                 "SELECT MD5_BINARY('CRM' || CUSTOMER_KEY), 'CRM', CUSTOMER_KEY, LOAD_DATETIME, 'CRM.CUSTOMER' FROM SDG_DEV.RAW_VAULT.HUB_CUSTOMER")
-    vault.server.dbt(DEC, "run_2", "--select", "fact_sales")
+    vault.server.dbt(DEC, "run_2", "--select", "bridge_order_line", "fact_sales")
     assert vault.query("SELECT COUNT(*) FROM SDG_DEV.MART.FACT_SALES") == [(len(dec["lineitem"]) - 1,)]
 
 
@@ -384,3 +384,45 @@ def test_personal_data_of_one_customer_can_be_erased(vault):
     assert vault.query(f"SELECT COUNT(*) FROM SDG_DEV.RAW_TPCH.CUSTOMER WHERE C_NAME = '{name}'") == [(0,)]
     assert vault.query(sales) == before
     assert vault.query(f"SELECT MIN(VALID_FROM) = '2025-12-01' FROM SDG_DEV.MART.DIM_CUSTOMER WHERE CUSTOMER_KEY = {key}") == [(True,)]
+
+
+@needs_dbt
+def test_bridges_follow_a_moved_customer_country_and_order(vault):
+    """The old link rows stay in the vault, so the bridges must pick the ones that count in each month."""
+    dec, jan = sample(DEC), sample(JAN)
+
+    def other(files, table, column, current):
+        return next(v for v in (r[files[table][0].index(column)] for r in files[table][1:]) if v != current)
+
+    jan.set("customer", 1, "c_nationkey", other(jan, "nation", "n_nationkey", jan.get("customer", 1, "c_nationkey")))
+    country = jan.get("customer", 2, "c_nationkey")
+    row = next(i for i in range(1, len(jan["nation"])) if jan.get("nation", i, "n_nationkey") == country)
+    jan.set("nation", row, "n_regionkey", other(jan, "region", "r_regionkey", jan.get("nation", row, "n_regionkey")))
+    for files in (dec, jan):
+        vault.deliver(files)
+        vault.run(files.period)
+    jan.set("orders", 1, "o_custkey", other(jan, "customer", "c_custkey", jan.get("orders", 1, "o_custkey")))
+    vault.deliver(jan)
+    vault.run(JAN)
+
+    def column(files, table, key, value):
+        header = files[table][0]
+        return {int(r[header.index(key)]): int(r[header.index(value)]) for r in files[table][1:]}
+
+    for entity, prefix in (("customer", "c"), ("supplier", "s")):
+        expected, nations = set(), {}
+        for month, files in ((12, dec), (1, jan)):
+            region = column(files, "nation", "n_nationkey", "n_regionkey")
+            nations |= column(files, entity, f"{prefix}_{'custkey' if prefix == 'c' else 'suppkey'}", f"{prefix}_nationkey")
+            expected |= {(month, key, nation, region[nation]) for key, nation in nations.items()}
+        found = vault.query(
+            f"SELECT MONTH(b.AS_OF_DATE), h.{entity}_KEY, n.NATION_KEY, r.REGION_KEY FROM SDG_DEV.BUSINESS_VAULT.BRIDGE_{entity}_REGION b "
+            f"JOIN SDG_DEV.RAW_VAULT.HUB_{entity} h ON h.HK_{entity} = b.HK_{entity} "
+            "JOIN SDG_DEV.RAW_VAULT.HUB_NATION n ON n.HK_NATION = b.HK_NATION JOIN SDG_DEV.RAW_VAULT.HUB_REGION r ON r.HK_REGION = b.HK_REGION")
+        assert sorted(tuple(map(int, r)) for r in found) == sorted(expected)
+
+    customers = column(dec, "orders", "o_orderkey", "o_custkey") | column(jan, "orders", "o_orderkey", "o_custkey")
+    lines = [(int(r[0]), customers[int(r[0])]) for files in (dec, jan) for r in files["lineitem"][1:]]  # l_orderkey is the first column
+    found = vault.query("SELECT ORDER_KEY, CUSTOMER_KEY FROM SDG_DEV.BUSINESS_VAULT.BRIDGE_ORDER_LINE")
+    assert sorted(tuple(map(int, r)) for r in found) == sorted(lines)
+    assert vault.query("SELECT COUNT(*) FROM SDG_DEV.RAW_VAULT.LINK_ORDER_CUSTOMER") == [(len(customers) + 1,)]  # both link rows are there

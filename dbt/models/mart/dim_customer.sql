@@ -25,5 +25,6 @@ SELECT
   LEAD(v.EFFECTIVE_FROM) OVER (PARTITION BY v.HK_CUSTOMER ORDER BY v.EFFECTIVE_FROM) IS NULL AS IS_CURRENT
 FROM versions v
 JOIN {{ ref('hub_customer') }} h ON h.HK_CUSTOMER = v.HK_CUSTOMER
-LEFT JOIN {{ ref('nation_current') }} n ON n.NATION_KEY = v.C_NATIONKEY
+LEFT JOIN {{ ref('bridge_customer_region') }} b ON b.HK_CUSTOMER = v.HK_CUSTOMER AND b.AS_OF_DATE = v.EFFECTIVE_FROM
+LEFT JOIN {{ ref('nation_current') }} n ON n.HK_NATION = b.HK_NATION
 {% endcall %}

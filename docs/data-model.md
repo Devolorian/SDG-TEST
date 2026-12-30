@@ -7,7 +7,7 @@ The source is eight TPC-H style tables, delivered once a month as CSV files. Eac
 | `RAW_TPCH` | The files as delivered: every value as text, with period, file, row number and run | Generated SQL |
 | `STAGING` | Types, business keys and hashes of the period being loaded (views) | Generated dbt models |
 | `RAW_VAULT` | Hubs, links and satellites: full history, no business rules, rows are only added | Generated dbt models with AutomateDV |
-| `BUSINESS_VAULT` | Point-in-time tables and calculated amounts | dbt models written by hand |
+| `BUSINESS_VAULT` | Point-in-time tables, bridges and calculated amounts | dbt models written by hand |
 | `PERSONAL_DATA` | Personal data of customers: its satellite and its dimension | The satellite generated, the dimension written by hand |
 | `MART` | Facts and dimensions, without personal data of customers | dbt models written by hand |
 | `CONTROL` | Runs, loaded files and check results | Generated SQL |
@@ -58,7 +58,9 @@ To erase one customer, first have the source remove or blank the values, or the 
 
 | Model | One row per |
 | --- | --- |
-| `BUSINESS_VAULT.PIT_CUSTOMER`, `PIT_SUPPLIER`, `PIT_PART`, `PIT_PART_SUPPLIER` | key and month: which satellite row was in force |
+| `BUSINESS_VAULT.PIT_CUSTOMER`, `PIT_SUPPLIER`, `PIT_PART`, `PIT_PART_SUPPLIER`, `PIT_NATION` | key and month: which satellite row was in force |
+| `BUSINESS_VAULT.BRIDGE_ORDER_LINE` | order line: its order, customer, part, supplier and stock, hash keys and source keys |
+| `BUSINESS_VAULT.BRIDGE_CUSTOMER_REGION`, `BRIDGE_SUPPLIER_REGION` | customer or supplier and month: the country and region it belonged to |
 | `BUSINESS_VAULT.BSAT_ORDER_LINE` | order line: discount, net, tax and total amounts, late and date anomaly flags |
 | `BUSINESS_VAULT.AS_OF_MONTH`, `NATION_CURRENT` | month since the first delivery; country with its region |
 | `MART.DIM_CUSTOMER`, `DIM_SUPPLIER`, `DIM_PART` | version (SCD2), with `VALID_FROM`, `VALID_TO` and `IS_CURRENT` |
@@ -67,6 +69,9 @@ To erase one customer, first have the source remove or blank the values, or the 
 | `MART.FACT_SALES` | order line |
 | `MART.FACT_INVENTORY` | part, supplier and month. Do not add quantities up across months |
 
+- **Bridges walk the links once**, so the mart does not repeat those joins. `FACT_SALES` starts from `BRIDGE_ORDER_LINE` and joins no hub or link itself. The customer and supplier dimensions take their country from the region bridges.
+- **A bridge shows the link in force.** Links only gain rows, so after a customer moves to another country both link rows are in the vault. The bridge keeps the one that matches the country number in the satellite row of that month. An order moved to another customer works the same way.
+- **At this volume the bridges save no noticeable time** (1,050 order lines). They keep the join rules in one place and pay off as the tables grow. The path from stock to part and supplier has no bridge, because it is a single link.
 - **Facts point to the version in force in the month of the order or of the stock.** A December sale keeps the December price of the part after January changes it.
 - **Amounts are not rounded per line.** The source rounds once per order. Added up and then rounded, the lines give `o_totalprice` for all 210 orders; rounded per line, many orders would be off by a cent.
 - **These models are rebuilt on every run** from the vault, so a repeated run gives the same rows. With large data, the facts would become incremental.

@@ -81,9 +81,30 @@ models:
         description: "Load time of the satellite row in force (UTC), part of the satellite key"
         data_tests: [not_null]
 
+  - name: pit_nation
+    description: "Point-in-time table: the country satellite row in force in each delivered month"
+    data_tests:
+      - {dbt_utils.unique_combination_of_columns: {arguments: {combination_of_columns: [HK_NATION, AS_OF_DATE]}}}
+    columns:
+      - name: HK_NATION
+        description: Hash key of the country
+        data_tests: [not_null]
+      - name: AS_OF_DATE
+        description: First day of the month looked at
+        data_tests: [not_null]
+      - name: EFFECTIVE_FROM
+        description: "Start of the satellite row in force, part of the satellite key"
+        data_tests: [not_null]
+      - name: LOAD_DATETIME
+        description: "Load time of the satellite row in force (UTC), part of the satellite key"
+        data_tests: [not_null]
+
   - name: nation_current
     description: "Countries with their region, latest names"
     columns:
+      - name: HK_NATION
+        description: Hash key of the country
+        data_tests: [unique, not_null]
       - name: NATION_KEY
         description: Country number in the source
         data_tests: [unique, not_null]
@@ -140,4 +161,97 @@ models:
         data_tests: [not_null]
       - name: LOAD_DATETIME
         description: "Load time of the satellite row used (UTC), part of its key"
+        data_tests: [not_null]
+
+  - name: bridge_order_line
+    description: "Bridge from the order line to its order, customer, part, supplier and stock, for the latest version of each line"
+    data_tests:
+      - {dbt_utils.unique_combination_of_columns: {arguments: {combination_of_columns: [HK_ORDER, LINE_NUMBER]}}}
+    columns:
+      - name: LK_ORDER_LINE
+        description: "Hash key of the order line link (order, part, supplier)"
+        data_tests: [unique, not_null]
+      - name: HK_ORDER
+        description: Hash key of the order
+        data_tests: [not_null]
+      - name: LINE_NUMBER
+        description: Number of the line in the order
+        data_tests: [not_null]
+      - name: ORDER_MONTH
+        description: "First day of the month of the order, used to find the versions in force"
+        data_tests: [not_null]
+      - name: LK_ORDER_CUSTOMER
+        description: Hash key of the order and customer link
+        data_tests: [not_null]
+      - name: HK_CUSTOMER
+        description: Hash key of the customer
+        data_tests: [not_null]
+      - name: HK_PART
+        description: Hash key of the part
+        data_tests: [not_null]
+      - name: HK_SUPPLIER
+        description: Hash key of the supplier
+        data_tests: [not_null]
+      - name: LK_PART_SUPPLIER
+        description: Hash key of the part and supplier link
+        data_tests: [not_null]
+      - name: ORDER_KEY
+        description: Order number in the source
+        data_tests: [not_null]
+      - name: CUSTOMER_KEY
+        description: Customer number in the source
+        data_tests: [not_null]
+      - name: PART_KEY
+        description: Part number in the source
+        data_tests: [not_null]
+      - name: SUPPLIER_KEY
+        description: Supplier number in the source
+        data_tests: [not_null]
+
+  - name: bridge_customer_region
+    description: "Bridge from the customer through its country to the region: the links in force in each delivered month"
+    data_tests:
+      - {dbt_utils.unique_combination_of_columns: {arguments: {combination_of_columns: [HK_CUSTOMER, AS_OF_DATE]}}}
+    columns:
+      - name: HK_CUSTOMER
+        description: Hash key of the customer
+        data_tests: [not_null]
+      - name: AS_OF_DATE
+        description: First day of the month looked at
+        data_tests: [not_null]
+      - name: LK_CUSTOMER_NATION
+        description: Hash key of the customer and country link
+        data_tests: [not_null]
+      - name: HK_NATION
+        description: Hash key of the country in that month
+        data_tests: [not_null]
+      - name: LK_NATION_REGION
+        description: Hash key of the country and region link
+        data_tests: [not_null]
+      - name: HK_REGION
+        description: Hash key of the region in that month
+        data_tests: [not_null]
+
+  - name: bridge_supplier_region
+    description: "Bridge from the supplier through its country to the region: the links in force in each delivered month"
+    data_tests:
+      - {dbt_utils.unique_combination_of_columns: {arguments: {combination_of_columns: [HK_SUPPLIER, AS_OF_DATE]}}}
+    columns:
+      - name: HK_SUPPLIER
+        description: Hash key of the supplier
+        data_tests: [not_null]
+      - name: AS_OF_DATE
+        description: First day of the month looked at
+        data_tests: [not_null]
+      - name: LK_SUPPLIER_NATION
+        description: Hash key of the supplier and country link
+        data_tests: [not_null]
+      - name: HK_NATION
+        description: Hash key of the country in that month
+        data_tests: [not_null]
+      - name: LK_NATION_REGION
+        description: Hash key of the country and region link
+        data_tests: [not_null]
+      - name: HK_REGION
+        description: Hash key of the region in that month
         data_tests: [not_null]
