@@ -28,7 +28,7 @@ with DAG(
     schedule=None,
     start_date=datetime(2025, 12, 1),
     catchup=False,
-    max_active_runs=1,  # staging views show one period at a time
+    max_active_runs=1,  # staging holds one period at a time
     max_active_tasks=8,
     default_args={
         "owner": "data-platform",

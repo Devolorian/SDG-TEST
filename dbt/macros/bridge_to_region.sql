@@ -30,4 +30,5 @@ JOIN {{ ref('sat_' ~ entity) }} s
   ON s.{{ hk }} = p.{{ hk }} AND s.EFFECTIVE_FROM = p.EFFECTIVE_FROM AND s.LOAD_DATETIME = p.LOAD_DATETIME
 LEFT JOIN nations n ON n.{{ hk }} = p.{{ hk }} AND n.NATION_KEY = s.{{ nation_column }}
 LEFT JOIN regions r ON r.HK_NATION = n.HK_NATION AND r.AS_OF_DATE = p.AS_OF_DATE
+WHERE TRUE {{ only_this_month('p.AS_OF_DATE') }}
 {%- endmacro %}

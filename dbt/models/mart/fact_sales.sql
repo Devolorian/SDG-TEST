@@ -1,10 +1,14 @@
 -- One row per order line. Customer, supplier and part point to the version in force in the month of the order.
-{{ config(materialized='table', schema='MART', tags=['sdg_monthly_load', 'mart']) }}
+{{ config(materialized='incremental', incremental_strategy='merge', unique_key=['ORDER_KEY', 'LINE_NUMBER'], on_schema_change='fail', schema='MART', tags=['sdg_monthly_load', 'mart']) }}
 
-{% call with_audit_columns(['ORDER_KEY', 'LINE_NUMBER']) %}
-WITH orders AS (
+{% call with_audit_columns(['ORDER_KEY', 'LINE_NUMBER'], changed_only=true) %}
+WITH {% if is_incremental() %}changed AS (
+  {{ changed_orders() }}
+),
+{% endif %}orders AS (
   SELECT *
   FROM {{ ref('sat_order') }}
+  {% if is_incremental() %}WHERE HK_ORDER IN (SELECT HK_ORDER FROM changed){% endif %}
   QUALIFY ROW_NUMBER() OVER (PARTITION BY HK_ORDER ORDER BY EFFECTIVE_FROM DESC, LOAD_DATETIME DESC) = 1
 )
 SELECT
@@ -43,4 +47,5 @@ LEFT JOIN {{ ref('pit_part') }} pp ON pp.HK_PART = k.HK_PART AND pp.AS_OF_DATE =
 LEFT JOIN {{ ref('pit_part_supplier') }} pps ON pps.LK_PART_SUPPLIER = k.LK_PART_SUPPLIER AND pps.AS_OF_DATE = k.ORDER_MONTH
 LEFT JOIN {{ ref('sat_part_supplier') }} c
   ON c.LK_PART_SUPPLIER = pps.LK_PART_SUPPLIER AND c.EFFECTIVE_FROM = pps.EFFECTIVE_FROM AND c.LOAD_DATETIME = pps.LOAD_DATETIME
+{% if is_incremental() %}WHERE k.HK_ORDER IN (SELECT HK_ORDER FROM changed){% endif %}
 {% endcall %}

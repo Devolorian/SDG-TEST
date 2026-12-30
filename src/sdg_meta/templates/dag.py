@@ -28,7 +28,7 @@ with DAG(
     schedule=[[ pipeline.schedule | py ]],
     start_date=datetime([[ start_date ]]),
     catchup=False,
-    max_active_runs=1,  # staging views show one period at a time
+    max_active_runs=1,  # staging holds one period at a time
     max_active_tasks=[[ pipeline.max_active_tasks ]],
     default_args={
         "owner": [[ pipeline.owner | tojson ]],

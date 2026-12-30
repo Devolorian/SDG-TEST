@@ -1,9 +1,10 @@
-{# Adds CREATED_AT, UPDATED_AT and RUN_ID to a mart table that is rebuilt on every run.
+{# Adds CREATED_AT, UPDATED_AT and RUN_ID to a mart table that is rebuilt on every run, in full or for the changed part.
    The rebuilt rows are compared with the table as it was: an unchanged row keeps its three values, so a repeated
    run leaves the table identical. RUN_ID is the run that added the row or last changed it.
 
-   Use as {% call with_audit_columns(['KEY_COLUMN']) %} SELECT ... {% endcall %}; the key must be unique. #}
-{% macro with_audit_columns(key) -%}
+   Use as {% call with_audit_columns(['KEY_COLUMN']) %} SELECT ... {% endcall %}; the key must be unique.
+   changed_only: an incremental run returns only new and changed rows, so the merge touches nothing else. #}
+{% macro with_audit_columns(key, changed_only=false) -%}
   {%- set audit = ['CREATED_AT', 'UPDATED_AT', 'RUN_ID'] -%}
   {%- set query = caller() -%}
   {%- set now = "'" ~ run_started_at.strftime('%Y-%m-%d %H:%M:%S.%f') ~ "'::TIMESTAMP_NTZ" -%}  {# UTC, one value for the whole table #}
@@ -27,6 +28,9 @@ SELECT
   CASE WHEN {{ unchanged }} THEN o.RUN_ID ELSE {{ run }} END::VARCHAR AS RUN_ID
 FROM rebuilt n
 LEFT JOIN {{ old }} o ON {% for k in key %}{{ ' AND ' if not loop.first }}o.{{ k }} = n.{{ k }}{% endfor %}
+{%- if changed_only and is_incremental() %}
+WHERE NOT ({{ unchanged }})
+{%- endif %}
 {%- else %}
   {{ now }} AS CREATED_AT,
   {{ now }} AS UPDATED_AT,

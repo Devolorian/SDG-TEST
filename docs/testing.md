@@ -16,7 +16,7 @@ pip install -e ".[emulator]"
 pytest tests/test_broken_data.py -n 4
 ```
 
-It reads `landing/YYYYMM_sample.zip` (or the folder in `SDG_SAMPLES`), and the made-up files of `tests/make_sample_data.py` when the archives are not there. The 6 tests of the vault and the mart also need dbt.
+It reads `landing/YYYYMM_sample.zip` (or the folder in `SDG_SAMPLES`), and the made-up files of `tests/make_sample_data.py` when the archives are not there. The tests of the vault and the mart also need dbt.
 
 | Case | What happens |
 | --- | --- |
@@ -32,6 +32,7 @@ It reads `landing/YYYYMM_sample.zip` (or the folder in `SDG_SAMPLES`), and the m
 | Transform interrupted | A repeated run finishes it; the next month is refused until then |
 | Older month, or a month skipped | `guard_period_order` refuses it |
 | Personal data of one customer erased | It is gone from `RAW_TPCH`, the satellite and the dimension; sales and account history do not change |
+| Late or corrected orders, lines, customers, parts and stock; the same month again | The incremental tables equal a full rebuild, technical columns included |
 | Corrected file for a month already loaded | The satellite keeps both versions; the mart shows the corrected one |
 | Customer moves to another country, country moves to another region, order moves to another customer | The vault keeps the old and the new link; the bridges use the one in force |
 

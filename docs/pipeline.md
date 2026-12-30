@@ -13,7 +13,7 @@ The DAG reads `dbt/target/manifest.json`, so run `dbt deps` and `dbt parse` afte
 
 ## Why a repeated run is safe
 
-The period's rows in RAW are replaced in one transaction, and the vault only adds what is new. Only one run is active at a time, because the staging views show one period.
+The period's rows in RAW are replaced in one transaction, and the vault only adds what is new. Only one run is active at a time, because staging holds one period.
 
 `_RUN_ID` in RAW is the Airflow run, so any raw row can be traced to its file and to the run that loaded it.
 

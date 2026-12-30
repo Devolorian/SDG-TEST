@@ -1,10 +1,14 @@
 -- Bridge from the order line to its order, customer, part, supplier and stock: three links walked once, with the hub keys.
 -- The sales fact reads this table instead of the hubs and links.
-{{ config(materialized='table', schema='BUSINESS_VAULT', tags=['sdg_monthly_load', 'business_vault']) }}
+{{ config(materialized='incremental', incremental_strategy='merge', unique_key=['HK_ORDER', 'LINE_NUMBER'], on_schema_change='fail', schema='BUSINESS_VAULT', tags=['sdg_monthly_load', 'business_vault']) }}
 
-WITH orders AS (
+WITH {% if is_incremental() %}changed AS (
+  {{ changed_orders() }}
+),
+{% endif %}orders AS (
   SELECT HK_ORDER, O_CUSTKEY, DATE_TRUNC('MONTH', O_ORDERDATE)::DATE AS ORDER_MONTH
   FROM {{ ref('sat_order') }}
+  {% if is_incremental() %}WHERE HK_ORDER IN (SELECT HK_ORDER FROM changed){% endif %}
   QUALIFY ROW_NUMBER() OVER (PARTITION BY HK_ORDER ORDER BY EFFECTIVE_FROM DESC, LOAD_DATETIME DESC) = 1
 ),
 customers AS (
@@ -37,3 +41,4 @@ LEFT JOIN customers c ON c.HK_ORDER = b.HK_ORDER
 LEFT JOIN {{ ref('hub_part') }} hp ON hp.HK_PART = b.HK_PART
 LEFT JOIN {{ ref('hub_supplier') }} hs ON hs.HK_SUPPLIER = b.HK_SUPPLIER
 LEFT JOIN {{ ref('link_part_supplier') }} ps ON ps.HK_PART = b.HK_PART AND ps.HK_SUPPLIER = b.HK_SUPPLIER
+{% if is_incremental() %}WHERE b.HK_ORDER IN (SELECT HK_ORDER FROM changed){% endif %}

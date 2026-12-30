@@ -18,6 +18,7 @@ flowchart LR
 | [Metadata and generator](docs/metadata.md) | How to add a table, a column or a check |
 | [Pipeline](docs/pipeline.md) | What the DAG does, how it handles repeated and failed runs |
 | [Run Airflow locally](docs/local-airflow.md) | How to start the demo with Docker and a Snowflake account |
+| [Growth](docs/growth.md) | What a run calculates, how it behaves with 60 million order lines, what to do later |
 | [Testing](docs/testing.md) | What was tested, and what happens with damaged files |
 | [CI/CD](docs/ci-cd.md) | How a change is checked, deployed and rolled back |
 | [AWS reference architecture](docs/aws-architecture.md) | How the solution would run in production: services, roles, warehouses |

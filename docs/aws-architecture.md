@@ -45,7 +45,7 @@ The Enterprise edition is needed for Time Travel of up to 90 days. If the securi
 | --- | --- | --- | --- | --- |
 | Landing | S3, `<source>/<period>/` | Original files, unchanged | The source and the unpack task | Files; the customer's policy sets how long |
 | `RAW_<source>`, now `RAW_TPCH` | Snowflake | Every value as text, with period, file, row number and run | `SDG_LOADER` | Tables; a period is replaced as a whole |
-| `STAGING` | Snowflake | Types, business keys, hashes | dbt | Views of one period |
+| `STAGING` | Snowflake | Types, business keys, hashes | dbt | Transient tables with one period |
 | `RAW_VAULT` | Snowflake | Hubs, links, satellites: full history without business rules | dbt | Incremental tables, insert only |
 | `BUSINESS_VAULT` | Snowflake | Point-in-time tables and calculations that marts share | dbt | Tables that can be rebuilt |
 | `PERSONAL_DATA` | Snowflake | Personal data of customers, readable with a separate role | dbt | Satellite: insert only, except for erasure; its dimension can be rebuilt |

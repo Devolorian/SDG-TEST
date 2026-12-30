@@ -426,3 +426,56 @@ def test_bridges_follow_a_moved_customer_country_and_order(vault):
     found = vault.query("SELECT ORDER_KEY, CUSTOMER_KEY FROM SDG_DEV.BUSINESS_VAULT.BRIDGE_ORDER_LINE")
     assert sorted(tuple(map(int, r)) for r in found) == sorted(lines)
     assert vault.query("SELECT COUNT(*) FROM SDG_DEV.RAW_VAULT.LINK_ORDER_CUSTOMER") == [(len(customers) + 1,)]  # both link rows are there
+
+
+@needs_dbt
+def test_incremental_tables_equal_a_full_rebuild(vault, monkeypatch):
+    """Only the loaded month is calculated. After normal loads, late changes, corrections and a repeat, a full rebuild must change nothing.
+
+    The rebuild compares each mart row with the row before it, so equal rows keep CREATED_AT, UPDATED_AT and RUN_ID too.
+    """
+    tables = [("BUSINESS_VAULT", t) for t in ("PIT_CUSTOMER", "PIT_SUPPLIER", "PIT_PART", "PIT_PART_SUPPLIER", "PIT_NATION", "BSAT_ORDER_LINE",
+                                              "BRIDGE_ORDER_LINE", "BRIDGE_CUSTOMER_REGION", "BRIDGE_SUPPLIER_REGION")]
+    tables += [("MART", "FACT_SALES"), ("MART", "FACT_INVENTORY")]
+
+    def content():
+        return {t: sorted(vault.query(f"SELECT * FROM SDG_DEV.{s}.{t}"), key=repr) for s, t in tables}
+
+    def load(files):
+        vault.deliver(files)
+        vault.run(files.period)
+        found = content()
+        vault.server.dbt(files.period, "rebuild", "--full-refresh", "--exclude-resource-type", "test", "--select", *(t.lower() for _, t in tables))
+        rebuilt = content()
+        for name in found:
+            assert found[name] == rebuilt[name], f"{files.period}: {name}"
+        return found
+
+    dec, jan, fixed = sample(DEC), sample(JAN), sample(JAN)
+    load(dec)
+    # The gate refuses such orders today (order_date_in_period). The calculation must not depend on that rule, so it is switched off here.
+    run_sql = vault._sql
+    monkeypatch.setattr(vault, "_sql", lambda name, *args: [True] if name == "orders/gate.sql" else run_sql(name, *args))
+    # January also delivers two December orders again: one moves to another customer, the other has a line for another part and supplier.
+    moved, kept = list(dec["orders"][1]), dec["orders"][2]
+    customer = dec["orders"][0].index("o_custkey")
+    moved[customer] = next(r[0] for r in dec["customer"][1:] if r[0] != moved[customer])
+    late_lines = [list(r) for r in dec["lineitem"][1:] if r[0] in (moved[0], kept[0])]
+    changed_line = next(r for r in late_lines if r[0] == kept[0])
+    pairs = {(r[1], r[2]) for r in late_lines}
+    changed_line[1:3] = next(r[:2] for r in dec["partsupp"][1:] if (r[0], r[1]) not in pairs)
+    for files in (jan, fixed):
+        files.tables["orders"] = files["orders"] + [moved, kept]
+        files.tables["lineitem"] = files["lineitem"] + late_lines
+    before = load(jan)
+    # A corrected January: another version of a customer, a part and a stock row, while the orders that use them stay as they were.
+    order = jan["orders"][1]
+    line = next(r for r in jan["lineitem"][1:] if r[0] == order[0])
+    row = {name: next(i for i, r in enumerate(fixed[name]) if r[0] == key) for name, key in (("customer", order[1]), ("part", line[1]))}
+    stock = next(i for i, r in enumerate(fixed["partsupp"]) if r[:2] == line[1:3])
+    fixed.set("customer", row["customer"], "c_acctbal", "1234.56")
+    fixed.set("part", row["part"], "p_comment" if "p_comment" in fixed["part"][0] else "p_name", "corrected")
+    fixed.set("partsupp", stock, "ps_supplycost", "77.77")
+    after = load(fixed)
+    assert after["FACT_SALES"] != before["FACT_SALES"] and after["FACT_INVENTORY"] != before["FACT_INVENTORY"]
+    assert load(fixed) == after  # the same month once more changes nothing

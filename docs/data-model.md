@@ -5,7 +5,7 @@ The source is eight TPC-H style tables, delivered once a month as CSV files. Eac
 | Schema | Holds | Built by |
 | --- | --- | --- |
 | `RAW_TPCH` | The files as delivered: every value as text, with period, file, row number and run | Generated SQL |
-| `STAGING` | Types, business keys and hashes of the period being loaded (views) | Generated dbt models |
+| `STAGING` | Types, business keys and hashes of the period being loaded: a view with the types (`BASE_`), a transient table with the hashes (`STG_`) | Generated dbt models |
 | `RAW_VAULT` | Hubs, links and satellites: full history, no business rules, rows are only added | Generated dbt models with AutomateDV |
 | `BUSINESS_VAULT` | Point-in-time tables, bridges and calculated amounts | dbt models written by hand |
 | `PERSONAL_DATA` | Personal data of customers: its satellite and its dimension | The satellite generated, the dimension written by hand |
@@ -52,7 +52,7 @@ flowchart LR
 - **Finding it:** these columns have the comment "Personal data" in every table that holds them.
 - **Adding a column:** set `personal: true` on it in the metadata. The build stops if no personal satellite holds it, if another satellite lists it, or if it is a key.
 
-To erase one customer, first have the source remove or blank the values, or the next full delivery brings them back. Then blank the four columns in `RAW_TPCH.CUSTOMER`, delete the customer's rows from `SAT_CUSTOMER_PERSONAL`, and run the next load, which rebuilds the dimension. Keys, account history and sales stay as they were. Also remove the delivered files from the landing folder and the stage. Snowflake keeps the old rows for the Time Travel period and seven days of Fail-safe after it.
+To erase one customer, first have the source remove or blank the values, or the next full delivery brings them back. Then blank the four columns in `RAW_TPCH.CUSTOMER`, delete the customer's rows from `SAT_CUSTOMER_PERSONAL`, and run the next load, which rebuilds the dimension. Keys, account history and sales stay as they were. The same load replaces `STAGING`, which holds one month. Also remove the delivered files from the landing folder and the stage. Snowflake keeps the old rows for the Time Travel period and seven days of Fail-safe after it.
 
 ## Business Vault and mart
 
@@ -74,6 +74,6 @@ To erase one customer, first have the source remove or blank the values, or the 
 - **At this volume the bridges save no noticeable time** (1,050 order lines). They keep the join rules in one place and pay off as the tables grow. The path from stock to part and supplier has no bridge, because it is a single link.
 - **Facts point to the version in force in the month of the order or of the stock.** A December sale keeps the December price of the part after January changes it.
 - **Amounts are not rounded per line.** The source rounds once per order. Added up and then rounded, the lines give `o_totalprice` for all 210 orders; rounded per line, many orders would be off by a cent.
-- **These models are rebuilt on every run** from the vault, so a repeated run gives the same rows. With large data, the facts would become incremental.
-- **Every mart table has `CREATED_AT`, `UPDATED_AT` (UTC) and `RUN_ID`**, the run that added the row or last changed it (`CONTROL.PIPELINE_RUN`). The rebuild compares each row with the previous table and keeps the three values when nothing changed (`dbt/macros/with_audit_columns.sql`), so a repeated run leaves the mart identical. When a new version closes an old one, the old row gets a new `UPDATED_AT`. Dropping a mart table restarts these values. The vault has no `UPDATED_AT`, because its rows are only added: `LOAD_DATETIME` is enough there.
+- **Tables that grow every month are incremental, the others are rebuilt from the vault.** A repeated run gives the same rows either way. See [Growth](growth.md).
+- **Every mart table has `CREATED_AT`, `UPDATED_AT` (UTC) and `RUN_ID`**, the run that added the row or last changed it (`CONTROL.PIPELINE_RUN`). Each calculated row is compared with the previous table and keeps the three values when nothing changed (`dbt/macros/with_audit_columns.sql`), so a repeated run leaves the mart identical. When a new version closes an old one, the old row gets a new `UPDATED_AT`. Dropping a mart table restarts these values. The vault has no `UPDATED_AT`, because its rows are only added: `LOAD_DATETIME` is enough there.
 - **An order dated before the first delivered month** has no version to point to. Its keys stay empty and the `not_null` tests stop the run.
