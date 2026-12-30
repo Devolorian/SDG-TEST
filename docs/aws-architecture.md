@@ -37,7 +37,7 @@ AWS was chosen because the Snowflake account already runs there, in eu-west-3 (P
 | Access and secrets | IAM and Secrets Manager | Sign-in to Snowflake with an IAM role, no stored password | Key files: acceptable only for the local demo |
 | Monitoring | CloudWatch and SNS | They take MWAA's logs and metrics and send alerts | A separate monitoring system: connect it if the customer already has one |
 
-The Enterprise edition is needed for Time Travel of up to 90 days. If the security policy requires a private connection (AWS PrivateLink), Business Critical is needed. An Iceberg lakehouse has no use while only Snowflake reads these tables.
+The Enterprise edition allows Time Travel of up to 90 days; the default is 1 day, so set `DATA_RETENTION_TIME_IN_DAYS` on `SDG_PROD` (see [Data model](data-model.md#how-long-snowflake-keeps-old-rows)). If the security policy requires a private connection (AWS PrivateLink), Business Critical is needed. An Iceberg lakehouse has no use while only Snowflake reads these tables.
 
 ## Data layers
 
@@ -52,7 +52,7 @@ The Enterprise edition is needed for Time Travel of up to 90 days. If the securi
 | `MART` | Snowflake | Facts and dimensions for BI | dbt | Tables that can be rebuilt |
 | `CONTROL` | Snowflake | Log of runs, rows and checks | `SDG_LOADER` | Tables |
 
-The Raw Vault can be rebuilt by loading the periods from S3 in order. So the main copy of the data is in S3, and Time Travel is for recent mistakes. [Data model](data-model.md) describes the tables.
+The Raw Vault can be rebuilt by loading the periods from S3 in order. So the main copy of the data is in S3, and Time Travel is for mistakes noticed within the retention period. [Data model](data-model.md) describes the tables.
 
 ## Snowflake objects
 

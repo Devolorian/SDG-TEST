@@ -172,6 +172,10 @@ def main(landing: Path, dbt: str) -> int:
                 raise RuntimeError("dbt failed")
             if any("UPPER(" in f.read_text() for f in (work / "target/run").rglob("stg_*.sql")):
                 raise RuntimeError("hashes ignore letter case: hash_content_casing is not applied")
+            for f in (work / "target/run").rglob("*.sql"):  # dbt's own default would make every table transient
+                created = re.search(r"create or replace\s+(transient )?table", f.read_text())
+                if created and bool(created[1]) != f.name.startswith("stg_"):
+                    raise RuntimeError(f"{f.name}: only staging tables should be transient")
             run_sql("close_run.sql", period, run_id)
             return {t: cur.execute(f"SELECT COUNT(*) FROM SDG_DEV.{schema_of(t)}.{t}").fetchone()[0] for t in EXPECTED}
 

@@ -175,6 +175,13 @@ def test_models_outside_that_schema_do_not_read_personal_data():
     assert not [p.name for p in readable for word in ["customer_personal'", *columns] if word in p.read_text(encoding="utf-8")]
 
 
+def test_only_staging_tables_are_transient():
+    settings = yaml.safe_load((ROOT / "dbt/dbt_project.yml").read_text(encoding="utf-8"))
+    assert settings["models"]["sdg_data_vault"]["+transient"] is False
+    models = {p.stem: p.read_text(encoding="utf-8") for p in (ROOT / "dbt/models").rglob("*.sql")}
+    assert {name for name, text in models.items() if "transient=" in text} == {name for name in models if name.startswith("stg_")}
+
+
 def test_disabled_entity_disappears_and_old_files_are_removed(project):
     assert main(["build", "--root", str(project)]) == 0
     edit(project, "entities/lineitem.yml", "description:", "enabled: false\ndescription:")

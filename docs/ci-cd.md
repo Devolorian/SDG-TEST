@@ -60,7 +60,7 @@ Until the variables below are set, the deployment steps are skipped and the chec
 
 Run the prod job of the previous tag's workflow run again. GitHub allows this for 30 days. To deploy an older version, put a new tag on a commit that undoes the changes (`git revert`).
 
-A rollback restores the code, not the data. Running a period again creates no duplicates. Damaged data is restored with Time Travel.
+A rollback restores the code, not the data. Running a period again creates no duplicates. Damaged data is restored with Time Travel, within the [retention period](data-model.md#how-long-snowflake-keeps-old-rows): 1 day unless it was raised. After that, load the months again.
 
 ## Run the checks yourself
 

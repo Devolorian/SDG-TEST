@@ -10,4 +10,5 @@ vars:  # not nested under automate_dv: dbt looks these up for this project's mod
   hash_content_casing: DISABLED  # a change of letter case is a real change
 models:
   sdg_data_vault:
+    +transient: false  # dbt makes Snowflake tables transient by default: no Fail-safe, one day of Time Travel at most. Only STG_ models opt in
     +persist_docs: {relation: true, columns: true}  # descriptions become table and column comments in Snowflake

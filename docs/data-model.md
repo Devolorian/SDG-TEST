@@ -52,7 +52,18 @@ flowchart LR
 - **Finding it:** these columns have the comment "Personal data" in every table that holds them.
 - **Adding a column:** set `personal: true` on it in the metadata. The build stops if no personal satellite holds it, if another satellite lists it, or if it is a key.
 
-To erase one customer, first have the source remove or blank the values, or the next full delivery brings them back. Then blank the four columns in `RAW_TPCH.CUSTOMER`, delete the customer's rows from `SAT_CUSTOMER_PERSONAL`, and run the next load, which rebuilds the dimension. Keys, account history and sales stay as they were. The same load replaces `STAGING`, which holds one month. Also remove the delivered files from the landing folder and the stage. Snowflake keeps the old rows for the Time Travel period and seven days of Fail-safe after it.
+To erase one customer, first have the source remove or blank the values, or the next full delivery brings them back. Then blank the four columns in `RAW_TPCH.CUSTOMER`, delete the customer's rows from `SAT_CUSTOMER_PERSONAL`, and run the next load, which rebuilds the dimension. Keys, account history and sales stay as they were. The same load replaces `STAGING`, which holds one month. Also remove the delivered files from the landing folder and the stage. Snowflake keeps the old rows for the Time Travel period and seven days of Fail-safe after it (see [How long Snowflake keeps old rows](#how-long-snowflake-keeps-old-rows)).
+
+## How long Snowflake keeps old rows
+
+| Tables | Kind | Time Travel | Fail-safe after it |
+| --- | --- | --- | --- |
+| `RAW_TPCH`, `RAW_VAULT`, `BUSINESS_VAULT`, `PERSONAL_DATA`, `MART`, `CONTROL` | Permanent | The retention setting: 1 day by default, up to 90 on the Enterprise edition | 7 days, only through Snowflake support |
+| `STAGING.STG_*` | Transient | 1 day at most | None |
+
+- **Where it is set:** dbt makes tables transient unless told otherwise, so `dbt_project.yml` sets `+transient: false`, and only the generated `STG_` models set `transient=true`. They hold one month, and the next load replaces them.
+- **Retention is not set by this project,** so `SDG_DEV` has the default of 1 day. To keep more on Enterprise: `ALTER DATABASE SDG_PROD SET DATA_RETENTION_TIME_IN_DAYS = 30`. Longer retention costs storage for every changed or replaced row, and keeps erased personal data for that much longer.
+- **Existing tables keep their kind.** Incremental tables created before this setting stay transient until they are dropped and all months are loaded again.
 
 ## Business Vault and mart
 
