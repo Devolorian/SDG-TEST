@@ -1,5 +1,5 @@
 -- One row per order line. Customer, supplier and part point to the version in force in the month of the order.
-{{ config(materialized='incremental', incremental_strategy='merge', unique_key=['ORDER_KEY', 'LINE_NUMBER'], on_schema_change='fail', schema='MART', tags=['sdg_monthly_load', 'mart']) }}
+{{ config(materialized='incremental', incremental_strategy='merge', unique_key=['ORDER_KEY', 'LINE_NUMBER'], on_schema_change='fail', pre_hook="{{ delete_lines_not_in(ref('bridge_order_line'), 'ORDER_KEY', 'ORDER_DATE') }}", schema='MART', tags=['sdg_monthly_load', 'mart']) }}
 
 {% call with_audit_columns(['ORDER_KEY', 'LINE_NUMBER'], changed_only=true) %}
 WITH {% if is_incremental() %}changed AS (

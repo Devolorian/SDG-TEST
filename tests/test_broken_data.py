@@ -8,6 +8,7 @@ Never touches a real Snowflake account.
 import shutil
 import warnings
 from collections import Counter
+from decimal import Decimal
 
 import pytest
 
@@ -548,3 +549,71 @@ def test_incremental_tables_equal_a_full_rebuild(vault, monkeypatch):
     after = load(fixed)
     assert after["FACT_SALES"] != before["FACT_SALES"] and after["FACT_INVENTORY"] != before["FACT_INVENTORY"]
     assert load(fixed) == after  # the same month once more changes nothing
+
+
+@needs_dbt
+def test_corrected_file_drops_and_moves_lines(vault):
+    """The vault only gains rows, so the mart must follow the last file of the month: dropped orders and lines go, moved lines move back."""
+    dec, jan, fixed = sample(DEC), sample(JAN), sample(JAN)
+    header = jan["lineitem"][0]
+    order_key, line_key, part, supplier = (header.index(c) for c in ("l_orderkey", "l_linenumber", "l_partkey", "l_suppkey"))
+
+    def in_file(*deliveries):
+        return sorted(tuple(int(r[i]) for i in (order_key, line_key, part, supplier)) for f in deliveries for r in f["lineitem"][1:])
+
+    def in_mart():
+        return sorted(tuple(map(int, r)) for r in vault.query(
+            "SELECT f.ORDER_KEY, f.LINE_NUMBER, p.PART_KEY, s.SUPPLIER_KEY FROM SDG_DEV.MART.FACT_SALES f "
+            "JOIN SDG_DEV.MART.DIM_PART p ON p.PART_SK = f.PART_SK JOIN SDG_DEV.MART.DIM_SUPPLIER s ON s.SUPPLIER_SK = f.SUPPLIER_SK"))
+
+    def tables():
+        return {t: sorted(vault.query(f"SELECT * FROM SDG_DEV.{t}"), key=repr)
+                for t in ("BUSINESS_VAULT.BSAT_ORDER_LINE", "BUSINESS_VAULT.BRIDGE_ORDER_LINE", "MART.FACT_SALES")}
+
+    def load(files):
+        vault.deliver(files)
+        vault.run(files.period)
+        assert in_mart() == (in_file(files) if files is dec else in_file(dec, files))
+
+    def warned(count):
+        """The test only warns, so it is asked to fail here to read what it found."""
+        try:
+            vault.server.dbt(JAN, "warning", "--warn-error", "--select", "lines_dropped_by_corrected_file")
+            return count == 0
+        except Stopped as err:
+            return f"Got {count} result" in str(err)
+
+    # The corrected file: one order gone, another order one line shorter with its total adjusted, a line of a third order moved.
+    sizes = {}
+    for r in jan["lineitem"][1:]:
+        sizes.setdefault(r[order_key], []).append(r)
+    gone, shorter, moved = [k for k, rows in sizes.items() if len(rows) > 1][:3]
+    fixed.tables["orders"] = [r for r in fixed["orders"] if r[0] != gone]
+    last_line = sizes[shorter][-1][line_key]
+    fixed.tables["lineitem"] = [r for r in fixed["lineitem"] if r[order_key] != gone and (r[order_key], r[line_key]) != (shorter, last_line)]
+    total = sum(Decimal(r[5]) * (1 - Decimal(r[6])) * (1 + Decimal(r[7])) for r in sizes[shorter][:-1])
+    fixed.set("orders", next(i for i, r in enumerate(fixed["orders"]) if r[0] == shorter), "o_totalprice", str(round(total, 2)))
+    line = next(r for r in fixed["lineitem"] if r[order_key] == moved)
+    used = {(r[part], r[supplier]) for r in sizes[moved]}
+    line[part], line[supplier] = next(r[:2] for r in fixed["partsupp"][1:] if (r[0], r[1]) not in used)
+
+    load(dec)
+    load(jan)
+    before = tables()
+    assert warned(0)
+    load(fixed)
+    after = tables()
+    assert warned(len(sizes[gone]) + 1)
+    run_ids = vault.query("SELECT ORDER_KEY, LINE_NUMBER, CREATED_AT < UPDATED_AT FROM SDG_DEV.MART.FACT_SALES WHERE RUN_ID = 'run_3'")
+    assert [tuple(map(int, r)) for r in run_ids] == [(int(moved), int(line[line_key]), 1)]  # the other lines were not touched
+    load(fixed)
+    assert tables() == after  # a plain repeat changes nothing, technical columns included
+    vault.server.dbt(JAN, "rebuild", "--full-refresh", "--select", "bsat_order_line", "bridge_order_line", "fact_sales", "--exclude-resource-type", "test")
+    assert tables() == after
+
+    load(jan)  # the first file was right after all: no satellite gets a new line row, yet everything is back
+    restored = tables()
+    for name in ("BUSINESS_VAULT.BSAT_ORDER_LINE", "BUSINESS_VAULT.BRIDGE_ORDER_LINE"):
+        assert restored[name] == before[name]
+    assert warned(0)
+    assert vault.status(JAN) == ["SUCCESS"] * 4  # so the next month is not refused

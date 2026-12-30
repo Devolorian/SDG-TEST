@@ -116,7 +116,7 @@ models:
         data_tests: [not_null]
 
   - name: bsat_order_line
-    description: "Business satellite of the order line: amounts, lateness and the date anomaly, for the latest version of each line"
+    description: "Business satellite of the order line: amounts, lateness and the date anomaly, for the latest version of each line in the last file of its month"
     data_tests:
       - {dbt_utils.unique_combination_of_columns: {arguments: {combination_of_columns: [HK_ORDER, LINE_NUMBER]}}}
     columns:

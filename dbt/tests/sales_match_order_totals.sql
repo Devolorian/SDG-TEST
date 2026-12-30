@@ -1,9 +1,11 @@
 -- The lines of each order must add up to the total the source gives for it, to the cent.
--- An order without lines is reported too.
+-- An order without lines is reported too, unless a corrected file of its month no longer has the order.
 WITH orders AS (
   SELECT h.ORDER_KEY, s.O_TOTALPRICE
   FROM {{ ref('hub_order') }} h
   JOIN {{ ref('sat_order') }} s ON s.HK_ORDER = h.HK_ORDER
+  JOIN {{ source('raw_tpch', 'ORDERS') }} r
+    ON TO_DATE(r._PERIOD || '01', 'YYYYMMDD') = s.EFFECTIVE_FROM AND {{ raw_key('r.O_ORDERKEY') }} = h.ORDER_KEY
   QUALIFY ROW_NUMBER() OVER (PARTITION BY h.HK_ORDER ORDER BY s.EFFECTIVE_FROM DESC, s.LOAD_DATETIME DESC) = 1
 ),
 sales AS (

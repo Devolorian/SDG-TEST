@@ -12,7 +12,7 @@ A run touches the month being loaded, not the whole history.
 | `STAGING.STG_*` | Transient tables with one month | Each hash is calculated once, instead of again for every hub, link and satellite |
 | `RAW_VAULT` | New and changed rows are added | |
 | `PIT_*`, `BRIDGE_CUSTOMER_REGION`, `BRIDGE_SUPPLIER_REGION`, `FACT_INVENTORY` | The month's rows are deleted and inserted | One row per key and month: these grow fastest |
-| `BSAT_ORDER_LINE`, `BRIDGE_ORDER_LINE`, `FACT_SALES` | Merge of the orders delivered or corrected this month | An order can come late or be corrected, so its own date does not decide |
+| `BSAT_ORDER_LINE`, `BRIDGE_ORDER_LINE`, `FACT_SALES` | Merge of the orders delivered or corrected this month; lines that the month's last file no longer has are deleted first | An order can come late or be corrected, so its own date does not decide |
 | Dimensions, `DIM_DATE`, `AS_OF_MONTH` | Rebuilt in full | They grow with the number of versions, not with sales |
 
 - **No watermark is stored.** `guard_period_order` accepts a new month only after the previous one succeeded, and never an older one. So the month being loaded is the only one that can have changed, and a repeat calculates it again as a whole.
@@ -45,6 +45,8 @@ On 2026-12-30, with Snowflake's TPC-H sample data as 79 months of orders, on the
 | Together | | 280.7 | 34.9 |
 
 `FACT_INVENTORY` was measured with a tenth of this data, at 63.2 million rows: 16.8 s in full, 3.0 s for one month. At that size `BRIDGE_ORDER_LINE` gained nothing. With the samples of this project the difference is not noticeable.
+
+`BSAT_ORDER_LINE` and the two tables after it have since gained the comparison with the month's last file and a delete. Their times above do not include that.
 
 These are the statements of the models, run directly. Loading files, the Raw Vault, staging, the region bridges, the dimensions and the dbt tests were not part of the measurement.
 
