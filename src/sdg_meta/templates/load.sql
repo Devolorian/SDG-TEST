@@ -1,5 +1,5 @@
 -- [[ banner ]]
--- RAW keeps every value as text; types are applied in STAGING.
+-- RAW keeps every value as text; types are applied in [[ schemas.staging ]].
 CREATE TABLE IF NOT EXISTS [[ table ]] (
   _PERIOD VARCHAR, _SOURCE_FILE VARCHAR, _ROW_NUMBER NUMBER(38, 0), _LOADED_AT TIMESTAMP_NTZ, _RUN_ID VARCHAR,
 [% for c in e.columns %]  [[ c.name | upper ]] VARCHAR[[ "," if not loop.last ]]

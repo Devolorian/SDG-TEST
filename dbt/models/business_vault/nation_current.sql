@@ -1,5 +1,5 @@
 -- Countries with their region, latest names. Both the customer and the supplier dimension use it.
-{{ config(materialized='view', schema='BUSINESS_VAULT', tags=['sdg_monthly_load', 'business_vault']) }}
+{{ config(materialized='view') }}
 
 WITH nation AS (
   SELECT h.HK_NATION, h.NATION_KEY, s.N_NAME, s.N_REGIONKEY

@@ -10,4 +10,5 @@ execution:
   retries: 2
   retry_delay_minutes: 1
   timeout_minutes: 30
+dbt_folders: [business_vault, mart, personal]  # hand-written models that this DAG builds after the Raw Vault
 tags: [sdg, data-vault]

@@ -1,7 +1,7 @@
 -- Business rules for one order line: amounts, lateness and the date anomaly.
 -- The month being loaded is deleted first (pre_hook), so a line that a corrected file no longer has does not stay.
 -- Amounts are not rounded: the source rounds once per order, so rounding each line would miss its totals by a cent.
-{{ config(materialized='incremental', incremental_strategy='merge', unique_key=['HK_ORDER', 'LINE_NUMBER'], on_schema_change='fail', pre_hook="{% if is_incremental() %}DELETE FROM {{ this }} WHERE EFFECTIVE_FROM >= {{ month_start() }}{% endif %}", schema='BUSINESS_VAULT', tags=['sdg_monthly_load', 'business_vault']) }}
+{{ config(materialized='incremental', incremental_strategy='merge', unique_key=['HK_ORDER', 'LINE_NUMBER'], on_schema_change='fail', pre_hook="{% if is_incremental() %}DELETE FROM {{ this }} WHERE EFFECTIVE_FROM >= {{ month_start() }}{% endif %}") }}
 
 WITH lines AS (
   -- A corrected file can drop a line, or move it to another part or supplier, which is a new link row. The old link row stays in

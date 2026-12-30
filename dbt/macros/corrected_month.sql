@@ -2,7 +2,7 @@
    RAW keeps the last delivered file of every month: it tells which orders and lines still count.
    This works because an order and its lines arrive only in the file of the order's own month (check order_date_in_period). #}
 
-{# Number held as text in RAW, read the same way as in STAGING. #}
+{# Number held as text in RAW, read the same way as in the staging models. #}
 {% macro raw_key(column) -%}
   TO_NUMBER(NULLIF(TRIM({{ column }}), ''), 38, 0)
 {%- endmacro %}

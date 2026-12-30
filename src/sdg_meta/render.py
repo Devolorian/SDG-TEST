@@ -11,6 +11,7 @@ from . import snowflake
 from .loader import Metadata, dependencies, hub_key_names, raw_schema, satellite_columns
 
 RUN_ID = "{{ run_id }}"
+HAND_WRITTEN = ("business_vault", "mart", "personal")  # folders in dbt/models, named like the keys under "schemas" in platform.yml
 EXECUTION = ("retries", "retry_delay_minutes", "timeout_minutes")
 
 
@@ -276,6 +277,10 @@ def render(meta: Metadata, env_name: str) -> dict[str, str]:
             {"pipeline": pname, "environment": env_name, "archive": pipeline.get("archive"), "entities": manifest}, indent=2) + "\n"
 
     put("generated/dbt/profiles.yml", "profiles.yml", "metadata/platform.yml")
+    put("dbt/dbt_project.yml", "dbt_project.yml", "metadata/platform.yml, metadata/sources.yml, metadata/pipelines and src/sdg_meta/templates/dbt_project.yml",
+        source_keys={s: spec["key"] for s, spec in sorted(meta.sources.items())}, dbt_folders=[
+        {"name": f, "schema": schemas[f], "tags": [*(p for p, d in sorted(meta.pipelines.items()) if f in d.get("dbt_folders", [])), f]}
+        for f in HAND_WRITTEN])
     entities = [meta.entities[n] for n in sorted(meta.entities)]
     put("dbt/models/generated/staging/_sources.yml", "sources.yml", "metadata/entities", entities=entities,
         raw_schemas=_raw_schemas(platform, entities))

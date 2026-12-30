@@ -1,13 +1,13 @@
 -- Stock of each part at each supplier, one row per month. Quantities add up across parts and suppliers, not across months.
 -- A month holds only the positions of its own file. The vault keeps a position that is no longer delivered, so RAW, which has
 -- every month as delivered, tells which ones count. PIT_PART_SUPPLIER still has them: sales take their supply cost from it.
-{{ config(materialized='incremental', incremental_strategy='delete+insert', unique_key='SNAPSHOT_DATE', on_schema_change='fail', schema='MART', tags=['sdg_monthly_load', 'mart']) }}
+{{ config(materialized='incremental', incremental_strategy='delete+insert', unique_key='SNAPSHOT_DATE', on_schema_change='fail') }}
 
 {% call with_audit_columns(['SNAPSHOT_DATE', 'PART_SK', 'SUPPLIER_SK']) %}
 WITH delivered AS (
   SELECT
     TO_DATE(_PERIOD || '01', 'YYYYMMDD') AS AS_OF_DATE,
-    'TPC' AS SOURCE_KEY,
+    '{{ var('source_keys')['TPCH'] }}' AS SOURCE_KEY,
     TRY_TO_NUMBER(TRIM(PS_PARTKEY), 38, 0) AS PART_KEY,
     TRY_TO_NUMBER(TRIM(PS_SUPPKEY), 38, 0) AS SUPPLIER_KEY
   FROM {{ source('raw_tpch', 'PARTSUPP') }}

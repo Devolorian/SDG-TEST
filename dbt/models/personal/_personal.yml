@@ -35,5 +35,5 @@ models:
         description: "When a value of the row last changed (UTC); a run that changes nothing leaves it as it was"
         data_tests: [not_null]
       - name: RUN_ID
-        description: "Run that added the row or last changed it, see CONTROL.PIPELINE_RUN"
+        description: "Run that added the row or last changed it, see the table PIPELINE_RUN"
         data_tests: [not_null]

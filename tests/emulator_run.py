@@ -27,10 +27,10 @@ from snowflake.connector.util_text import split_statements
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from sdg_meta.loader import dependencies, load  # noqa: E402
+from names import BUSINESS_VAULT, CONTROL, DATABASE, MART, META, PERSONAL, PIPELINE, RAW_VAULT, SCHEMAS  # noqa: E402
+from sdg_meta.loader import dependencies  # noqa: E402
 from sdg_meta.runtime import check_source_file, unpack_archive  # noqa: E402
 
-PIPELINE = "sdg_monthly_load"
 EXPECTED = {  # after 202512, after 202601 (control numbers)
     "SAT_CUSTOMER": (20, 25), "SAT_CUSTOMER_PERSONAL": (20, 25), "SAT_SUPPLIER": (15, 18), "SAT_PART": (40, 46), "SAT_PART_SUPPLIER": (120, 135),
     "SAT_REGION": (4, 4), "SAT_NATION": (10, 11), "SAT_ORDER": (100, 210), "SAT_ORDER_LINE": (500, 1050),
@@ -44,21 +44,21 @@ EXPECTED = {  # after 202512, after 202601 (control numbers)
     "DIM_CUSTOMER": (20, 25), "DIM_CUSTOMER_PERSONAL": (20, 25), "DIM_SUPPLIER": (15, 18), "DIM_PART": (40, 46), "DIM_DATE": (730, 730),
     "FACT_SALES": (500, 1050), "FACT_INVENTORY": (120, 252),
 }
-SCHEMAS = {"REF": "RAW_VAULT", "HUB": "RAW_VAULT", "LINK": "RAW_VAULT", "SAT": "RAW_VAULT", "DIM": "MART", "FACT": "MART"}  # others: BUSINESS_VAULT
+LAYERS = {"REF": RAW_VAULT, "HUB": RAW_VAULT, "LINK": RAW_VAULT, "SAT": RAW_VAULT, "DIM": MART, "FACT": MART}  # others: BUSINESS_VAULT
 
 
 def schema_of(table: str) -> str:
-    return "PERSONAL_DATA" if table.endswith("_PERSONAL") else SCHEMAS.get(table.split("_")[0], "BUSINESS_VAULT")
+    return PERSONAL if table.endswith("_PERSONAL") else LAYERS.get(table.split("_")[0], BUSINESS_VAULT)
 
 
 MART_TOTALS = {  # compared with source_totals()
-    "net sales": "SELECT SUM(NET_AMOUNT) FROM SDG_DEV.MART.FACT_SALES",
-    "sales with tax": "SELECT SUM(TOTAL_AMOUNT) FROM SDG_DEV.MART.FACT_SALES",
-    "supply cost": "SELECT SUM(SUPPLY_COST_AMOUNT) FROM SDG_DEV.MART.FACT_SALES",
+    "net sales": f"SELECT SUM(NET_AMOUNT) FROM {MART}.FACT_SALES",
+    "sales with tax": f"SELECT SUM(TOTAL_AMOUNT) FROM {MART}.FACT_SALES",
+    "supply cost": f"SELECT SUM(SUPPLY_COST_AMOUNT) FROM {MART}.FACT_SALES",
     "lines at the retail price of the part version": (
-        "SELECT COUNT(*) FROM SDG_DEV.MART.FACT_SALES f JOIN SDG_DEV.MART.DIM_PART p ON p.PART_SK = f.PART_SK "
+        f"SELECT COUNT(*) FROM {MART}.FACT_SALES f JOIN {MART}.DIM_PART p ON p.PART_SK = f.PART_SK "
         "WHERE f.GROSS_AMOUNT = f.QUANTITY * p.RETAIL_PRICE"),
-    "stock value, all months": "SELECT SUM(STOCK_VALUE) FROM SDG_DEV.MART.FACT_INVENTORY",
+    "stock value, all months": f"SELECT SUM(STOCK_VALUE) FROM {MART}.FACT_INVENTORY",
 }
 
 
@@ -95,8 +95,7 @@ def source_totals(landing: Path, periods: list[str]) -> dict[str, Decimal]:
 
 
 def main(landing: Path, dbt: str) -> int:
-    meta = load(ROOT)
-    entities = list(meta.entities.values())
+    entities = list(META.entities.values())
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -106,14 +105,14 @@ def main(landing: Path, dbt: str) -> int:
         link = dict(account="fakesnow", user="fake", password="fake", host="127.0.0.1", port=port, protocol="http")
         for _ in range(50):
             try:
-                cur = snowflake.connector.connect(**link, database="SDG_DEV", login_timeout=5).cursor()
+                cur = snowflake.connector.connect(**link, database=DATABASE, login_timeout=5).cursor()
                 break
             except Exception:
                 time.sleep(0.3)
-        cur.execute("CREATE DATABASE IF NOT EXISTS SDG_DEV")
+        cur.execute(f"CREATE DATABASE IF NOT EXISTS {DATABASE}")
         (work / "profiles.yml").write_text(
             "sdg:\n  target: dev\n  outputs:\n    dev: {type: snowflake, account: fakesnow, user: fake, password: fake, host: 127.0.0.1, "
-            f"port: {port}, protocol: http, database: SDG_DEV, schema: STAGING, warehouse: W, role: SYSADMIN, threads: 1}}\n")
+            f"port: {port}, protocol: http, database: {DATABASE}, schema: {SCHEMAS['staging']}, warehouse: W, role: SYSADMIN, threads: 1}}\n")
 
         project = work / "dbt"
         shutil.copytree(ROOT / "dbt", project, ignore=shutil.ignore_patterns("target", "logs"))
@@ -177,10 +176,10 @@ def main(landing: Path, dbt: str) -> int:
                 if created and bool(created[1]) != f.name.startswith("stg_"):
                     raise RuntimeError(f"{f.name}: only staging tables should be transient")
             run_sql("close_run.sql", period, run_id)
-            return {t: cur.execute(f"SELECT COUNT(*) FROM SDG_DEV.{schema_of(t)}.{t}").fetchone()[0] for t in EXPECTED}
+            return {t: cur.execute(f"SELECT COUNT(*) FROM {schema_of(t)}.{t}").fetchone()[0] for t in EXPECTED}
 
         def mart() -> dict[str, list[tuple]]:
-            return {t: sorted(cur.execute(f"SELECT * FROM SDG_DEV.{schema_of(t)}.{t}").fetchall(), key=repr) for t in AUDIT}
+            return {t: sorted(cur.execute(f"SELECT * FROM {schema_of(t)}.{t}").fetchall(), key=repr) for t in AUDIT}
 
         failures, mart_before = 0, None
         for i, (period, column) in enumerate([("202512", 0), ("202601", 1), ("202601", 1)]):
@@ -199,22 +198,22 @@ def main(landing: Path, dbt: str) -> int:
                 for table, expected in AUDIT.items():
                     found = {(a, b): n for a, b, n in cur.execute(
                         f"SELECT IFF(CREATED_AT < UPDATED_AT OR RUN_ID = 'run_1', 'run_1', 'run_2'), RUN_ID, COUNT(*) "
-                        f"FROM SDG_DEV.{schema_of(table)}.{table} GROUP BY 1, 2").fetchall()}
+                        f"FROM {schema_of(table)}.{table} GROUP BY 1, 2").fetchall()}
                     failures += found != expected
                     print(f"  {'ok  ' if found == expected else 'FAIL'} {table} rows by run added and run changed: {found}")
         same = mart() == mart_before
         failures += not same
         print("ok   the repeated run left the mart identical" if same else "FAIL the repeated run changed the mart", "(CREATED_AT, UPDATED_AT and RUN_ID included)")
         warnings = cur.execute(
-            "SELECT RUN_ID, ENTITY, CHECK_NAME, FAILED_ROWS FROM SDG_DEV.CONTROL.CHECK_RESULT WHERE FAILED_ROWS > 0 ORDER BY 1, 2").fetchall()
+            f"SELECT RUN_ID, ENTITY, CHECK_NAME, FAILED_ROWS FROM {CONTROL}.CHECK_RESULT WHERE FAILED_ROWS > 0 ORDER BY 1, 2").fetchall()
         print("Warnings:", warnings)
-        bare = cur.execute("SELECT table_schema, table_name FROM SDG_DEV.INFORMATION_SCHEMA.TABLES WHERE table_schema IN "
-                           "('RAW_TPCH', 'STAGING', 'RAW_VAULT', 'BUSINESS_VAULT', 'PERSONAL_DATA', 'MART', 'CONTROL') AND COALESCE(comment, '') = ''").fetchall()
+        bare = cur.execute(f"SELECT table_schema, table_name FROM {DATABASE}.INFORMATION_SCHEMA.TABLES WHERE table_schema IN "
+                           f"{tuple(SCHEMAS.values())} AND COALESCE(comment, '') = ''").fetchall()
         failures += len(bare)
         print("Without a comment:", bare)
         print("Versions valid from:", cur.execute(
-            "SELECT EFFECTIVE_FROM, COUNT(*) FROM SDG_DEV.RAW_VAULT.SAT_CUSTOMER GROUP BY 1 ORDER BY 1").fetchall())
-        print("Runs:", cur.execute("SELECT RUN_ID, PERIOD, STATUS FROM SDG_DEV.CONTROL.PIPELINE_RUN ORDER BY 1").fetchall())
+            f"SELECT EFFECTIVE_FROM, COUNT(*) FROM {RAW_VAULT}.SAT_CUSTOMER GROUP BY 1 ORDER BY 1").fetchall())
+        print("Runs:", cur.execute(f"SELECT RUN_ID, PERIOD, STATUS FROM {CONTROL}.PIPELINE_RUN ORDER BY 1").fetchall())
         try:
             run("202512", "run_4")
             failures += 1

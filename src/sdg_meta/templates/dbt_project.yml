@@ -1,0 +1,22 @@
+# [[ banner ]]
+name: sdg_data_vault
+version: "1.0.0"
+config-version: 2
+profile: sdg
+model-paths: [models]
+macro-paths: [macros]
+clean-targets: [target, dbt_packages]
+vars:  # not nested under automate_dv: dbt looks these up for this project's models, so nested values are ignored
+  source_keys: [[ source_keys | tojson ]]  # source system: its SOURCE_KEY, from metadata/sources.yml
+  hash: MD5
+  hash_content_casing: DISABLED  # a change of letter case is a real change
+models:
+  sdg_data_vault:
+    +transient: false  # dbt makes Snowflake tables transient by default: no Fail-safe, one day of Time Travel at most. Only STG_ models opt in
+    +persist_docs: {relation: true, columns: true}  # descriptions become table and column comments in Snowflake
+    # Folders with hand-written models. A new model needs only the right folder: schema and pipeline tag come from here.
+[% for folder in dbt_folders %]
+    [[ folder.name ]]:
+      +schema: [[ folder.schema ]]
+      +tags: [[ folder.tags | tojson ]]
+[% endfor %]

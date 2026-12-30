@@ -1,5 +1,5 @@
 -- Calendar for whole years, wide enough for every order, shipping, delivery and snapshot date.
-{{ config(materialized='table', schema='MART', tags=['sdg_monthly_load', 'mart']) }}
+{{ config(materialized='table') }}
 
 {% call with_audit_columns(['DATE_DAY']) %}
 WITH RECURSIVE used AS (

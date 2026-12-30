@@ -1,5 +1,5 @@
 -- One row per version of a part (SCD2). A version is valid from the first day of the month that delivered it.
-{{ config(materialized='table', schema='MART', tags=['sdg_monthly_load', 'mart']) }}
+{{ config(materialized='table') }}
 
 {% call with_audit_columns(['PART_SK']) %}
 WITH versions AS (

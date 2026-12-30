@@ -1,6 +1,6 @@
 -- Personal data of customers, one row per version. Join to DIM_CUSTOMER on CUSTOMER_KEY; the two have their own versions.
--- Kept outside MART, so a role that reads the mart does not see it. Rebuilt from the vault: rows erased there disappear here.
-{{ config(materialized='table', schema='PERSONAL_DATA', tags=['sdg_monthly_load', 'mart']) }}
+-- Kept outside the mart's schema, so a role that reads the mart does not see it. Rebuilt from the vault: rows erased there disappear here.
+{{ config(materialized='table') }}
 
 {% call with_audit_columns(['CUSTOMER_KEY', 'VALID_FROM']) %}
 WITH versions AS (

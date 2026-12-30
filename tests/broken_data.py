@@ -25,13 +25,12 @@ from pathlib import Path
 import jinja2
 from snowflake.connector.util_text import split_statements
 
-from sdg_meta.loader import dependencies, load
+from names import CONTROL, DATABASE, META, PIPELINE, SCHEMAS
+from sdg_meta.loader import dependencies
 from sdg_meta.runtime import check_source_file, unpack_archive
 
 ROOT = Path(__file__).resolve().parents[1]
-PIPELINE = "sdg_monthly_load"
 DEC, JAN = "202512", "202601"
-META = load(ROOT)
 
 
 # ---------------------------------------------------------------- source files
@@ -117,12 +116,12 @@ class Pipeline:
         return self.cur.execute(sql).fetchall()
 
     def status(self, period: str) -> list[str]:
-        return [s for (s,) in self.query(f"SELECT STATUS FROM SDG_DEV.CONTROL.PIPELINE_RUN WHERE PERIOD = '{period}' ORDER BY RUN_ID")]
+        return [s for (s,) in self.query(f"SELECT STATUS FROM {CONTROL}.PIPELINE_RUN WHERE PERIOD = '{period}' ORDER BY RUN_ID")]
 
     def findings(self) -> dict[str, int]:
         """Checks of the latest run that found something, warnings included."""
         return {f"{e}.{c}": n for e, c, n in self.query(
-            f"SELECT ENTITY, CHECK_NAME, FAILED_ROWS FROM SDG_DEV.CONTROL.CHECK_RESULT WHERE RUN_ID = 'run_{self.runs}' AND FAILED_ROWS > 0")}
+            f"SELECT ENTITY, CHECK_NAME, FAILED_ROWS FROM {CONTROL}.CHECK_RESULT WHERE RUN_ID = 'run_{self.runs}' AND FAILED_ROWS > 0")}
 
     def run(self, period: str, transform=True) -> None:
         self.runs += 1
@@ -231,7 +230,7 @@ class Server:
                 macro.write_text(re.sub(r"\bBINARY\(\d+\)", "BINARY", text), encoding="utf-8")
         (work / "profiles.yml").write_text(
             "sdg:\n  target: dev\n  outputs:\n    dev: {type: snowflake, account: fakesnow, user: fake, password: fake, host: 127.0.0.1, "
-            f"port: {self.port}, protocol: http, database: SDG_DEV, schema: STAGING, warehouse: W, role: SYSADMIN, threads: 1}}\n")
+            f"port: {self.port}, protocol: http, database: {DATABASE}, schema: {SCHEMAS['staging']}, warehouse: W, role: SYSADMIN, threads: 1}}\n")
 
     def connect(self):
         import snowflake.connector
@@ -239,7 +238,7 @@ class Server:
         for attempt in range(60):
             try:
                 return snowflake.connector.connect(account="fakesnow", user="fake", password="fake", host="127.0.0.1", port=self.port,
-                                                   protocol="http", database="SDG_DEV", login_timeout=5)
+                                                   protocol="http", database=DATABASE, login_timeout=5)
             except Exception:
                 if attempt == 59:
                     raise

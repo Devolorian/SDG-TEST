@@ -1,6 +1,6 @@
 -- One row per version of a supplier (SCD2). A version is valid from the first day of the month that delivered it.
 -- Country and region show their latest names; the supplier's own move to another country is a new version.
-{{ config(materialized='table', schema='MART', tags=['sdg_monthly_load', 'mart']) }}
+{{ config(materialized='table') }}
 
 {% call with_audit_columns(['SUPPLIER_SK']) %}
 WITH versions AS (

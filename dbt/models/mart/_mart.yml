@@ -42,7 +42,7 @@ models:
         data_tests: [not_null]
       - &run_id
         name: RUN_ID
-        description: "Run that added the row or last changed it, see CONTROL.PIPELINE_RUN"
+        description: "Run that added the row or last changed it, see the table PIPELINE_RUN"
         data_tests: [not_null]
 
   - name: dim_supplier

@@ -16,6 +16,7 @@ fakesnow = pytest.importorskip("fakesnow")
 
 import snowflake.connector  # noqa: E402
 from broken_data import DEC, JAN, META, Files, Pipeline, Server, Stopped, dbt_executable, sample, typed_rows  # noqa: E402
+from names import BUSINESS_VAULT, CONTROL, DATABASE, MART, PERSONAL, RAW, RAW_VAULT, SCHEMAS  # noqa: E402
 from sdg_meta.loader import satellite_columns  # noqa: E402
 
 pytestmark = pytest.mark.filterwarnings("ignore")
@@ -25,7 +26,7 @@ pytestmark = pytest.mark.filterwarnings("ignore")
 def pipeline(tmp_path):
     with fakesnow.patch(), warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        yield Pipeline(snowflake.connector.connect(database="SDG_DEV", schema="PUBLIC").cursor(), tmp_path)
+        yield Pipeline(snowflake.connector.connect(database=DATABASE, schema="PUBLIC").cursor(), tmp_path)
 
 
 def stopped(pipeline, files) -> dict[str, str]:
@@ -38,7 +39,7 @@ def stopped(pipeline, files) -> dict[str, str]:
 
 
 def raw_rows(pipeline, table, period):
-    return pipeline.query(f"SELECT COUNT(*) FROM SDG_DEV.RAW_TPCH.{table} WHERE _PERIOD = '{period}'")[0][0]
+    return pipeline.query(f"SELECT COUNT(*) FROM {RAW}.{table} WHERE _PERIOD = '{period}'")[0][0]
 
 
 def replace_text(name, old, new):
@@ -153,7 +154,7 @@ def test_harmless_differences_are_accepted(pipeline):
     files.set("part", 1, "p_retailprice", " 100.5000 ")
     pipeline.deliver(files)
     pipeline.run(JAN)
-    assert pipeline.query("SELECT R_COMMENT FROM SDG_DEV.RAW_TPCH.REGION ORDER BY _ROW_NUMBER LIMIT 1")[0][0] == comment
+    assert pipeline.query(f"SELECT R_COMMENT FROM {RAW}.REGION ORDER BY _ROW_NUMBER LIMIT 1")[0][0] == comment
 
 
 def test_warnings_are_recorded_and_do_not_stop_the_run(pipeline):
@@ -219,7 +220,7 @@ def test_run_that_failed_before_the_vault_does_not_count_as_loaded(pipeline):
     stopped(pipeline, broken)
     with pytest.raises(Stopped, match="guard_period_order"):
         pipeline.run("202602")
-    assert pipeline.query("SELECT STATUS, LOADED_AT FROM SDG_DEV.CONTROL.PIPELINE_RUN WHERE PERIOD = '202601'") == [("FAILED", None)]
+    assert pipeline.query(f"SELECT STATUS, LOADED_AT FROM {CONTROL}.PIPELINE_RUN WHERE PERIOD = '202601'") == [("FAILED", None)]
     assert pipeline.status("202602") == []  # a refused period is not recorded
     pipeline.run(DEC)  # January has not reached the vault, so December is still the latest month there
     pipeline.deliver(sample(JAN))
@@ -230,7 +231,7 @@ def test_run_that_failed_before_the_vault_does_not_count_as_loaded(pipeline):
 def test_control_table_from_an_older_version_gets_the_new_column(pipeline):
     pipeline.deliver(sample(DEC))
     pipeline.run(DEC)
-    pipeline.query("ALTER TABLE SDG_DEV.CONTROL.PIPELINE_RUN DROP COLUMN LOADED_AT")
+    pipeline.query(f"ALTER TABLE {CONTROL}.PIPELINE_RUN DROP COLUMN LOADED_AT")
     pipeline.deliver(sample(JAN))
     pipeline.run(JAN)
     assert pipeline.status(DEC) + pipeline.status(JAN) == ["SUCCESS", "SUCCESS"]
@@ -284,9 +285,9 @@ def vault(tmp_path):
 
 
 def vault_counts(pipeline):
-    tables = pipeline.query("SELECT TABLE_SCHEMA, TABLE_NAME FROM SDG_DEV.INFORMATION_SCHEMA.TABLES "
-                            "WHERE TABLE_SCHEMA = 'RAW_VAULT' OR TABLE_SCHEMA = 'PERSONAL_DATA' AND TABLE_NAME LIKE 'SAT%'")
-    return {t: pipeline.query(f"SELECT COUNT(*) FROM SDG_DEV.{s}.{t}")[0][0] for s, t in tables}
+    tables = pipeline.query(f"SELECT TABLE_SCHEMA, TABLE_NAME FROM {DATABASE}.INFORMATION_SCHEMA.TABLES "
+                            f"WHERE TABLE_SCHEMA = '{SCHEMAS['raw_vault']}' OR TABLE_SCHEMA = '{SCHEMAS['personal']}' AND TABLE_NAME LIKE 'SAT%'")
+    return {t: pipeline.query(f"SELECT COUNT(*) FROM {DATABASE}.{s}.{t}")[0][0] for s, t in tables}
 
 
 def expected_satellites(*deliveries):
@@ -360,7 +361,7 @@ def test_wrong_line_price_stops_after_the_mart_and_is_repaired(vault):
     vault.deliver(dec)
     vault.run(DEC)
     assert satellites(vault) == expected_satellites(wrong, dec)
-    lines = vault.query("SELECT COUNT(*) FROM SDG_DEV.MART.FACT_SALES")
+    lines = vault.query(f"SELECT COUNT(*) FROM {MART}.FACT_SALES")
     assert lines == [(len(dec["lineitem"]) - 1,)]
 
 
@@ -374,12 +375,12 @@ def test_wrong_value_loaded_then_corrected_file_for_the_same_month(vault):
         vault.deliver(files)
         vault.run(files.period)
     assert satellites(vault) == expected_satellites(dec, wrong, jan)
-    current = vault.query(f"SELECT MARKET_SEGMENT FROM SDG_DEV.MART.DIM_CUSTOMER WHERE CUSTOMER_KEY = {key} AND IS_CURRENT")
+    current = vault.query(f"SELECT MARKET_SEGMENT FROM {MART}.DIM_CUSTOMER WHERE CUSTOMER_KEY = {key} AND IS_CURRENT")
     assert current == [(jan.get("customer", 1, "c_mktsegment"),)]
-    overlaps = vault.query("SELECT COUNT(*) FROM (SELECT CUSTOMER_KEY FROM SDG_DEV.MART.DIM_CUSTOMER WHERE IS_CURRENT "
+    overlaps = vault.query(f"SELECT COUNT(*) FROM (SELECT CUSTOMER_KEY FROM {MART}.DIM_CUSTOMER WHERE IS_CURRENT "
                            "GROUP BY 1 HAVING COUNT(*) > 1)")
     assert overlaps == [(0,)]
-    touched = vault.query("SELECT CUSTOMER_KEY, VALID_FROM = '2026-01-01', CREATED_AT < UPDATED_AT FROM SDG_DEV.MART.DIM_CUSTOMER WHERE RUN_ID = 'run_3'")
+    touched = vault.query(f"SELECT CUSTOMER_KEY, VALID_FROM = '2026-01-01', CREATED_AT < UPDATED_AT FROM {MART}.DIM_CUSTOMER WHERE RUN_ID = 'run_3'")
     assert touched == [(int(key), True, True)]  # the correction changed this one row and kept its CREATED_AT
 
 
@@ -392,11 +393,11 @@ def test_one_load_time_per_run_whatever_file_comes_first(vault):
     vault.run(DEC)
 
     def times(table):
-        return [t for (t,) in vault.query(f"SELECT DISTINCT LOAD_DATETIME FROM SDG_DEV.RAW_VAULT.{table} ORDER BY 1")]
+        return [t for (t,) in vault.query(f"SELECT DISTINCT LOAD_DATETIME FROM {RAW_VAULT}.{table} ORDER BY 1")]
 
-    run_time = "SELECT LOADED_AT FROM SDG_DEV.CONTROL.PIPELINE_RUN WHERE RUN_ID = 'run_1'"
+    run_time = f"SELECT LOADED_AT FROM {CONTROL}.PIPELINE_RUN WHERE RUN_ID = 'run_1'"
     first = vault.query(run_time)[0][0]
-    tables = [t for (t,) in vault.query("SELECT TABLE_NAME FROM SDG_DEV.INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'RAW_VAULT'") if t != "REF_SOURCE"]
+    tables = [t for (t,) in vault.query(f"SELECT TABLE_NAME FROM {DATABASE}.INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = '{SCHEMAS['raw_vault']}'") if t != "REF_SOURCE"]
     assert {t: times(t) for t in tables} == {t: [first] for t in tables}
     # At equal times AutomateDV takes the first RECORD_SOURCE in the alphabet among the files that have the key.
     for hub in {h for e in META.entities.values() for h in e["vault"]["hubs"]}:
@@ -405,7 +406,7 @@ def test_one_load_time_per_run_whatever_file_comes_first(vault):
         for name in sorted(columns, reverse=True):
             held = [dec[name][0].index(c) for c in columns[name]]
             expected |= {tuple(int(r[i]) for i in held): f"TPCH.{name.upper()}" for r in dec[name][1:]}
-        found = vault.query(f"SELECT RECORD_SOURCE, COUNT(*) FROM SDG_DEV.RAW_VAULT.HUB_{hub} GROUP BY 1")
+        found = vault.query(f"SELECT RECORD_SOURCE, COUNT(*) FROM {RAW_VAULT}.HUB_{hub} GROUP BY 1")
         assert dict(found) == Counter(expected.values()), hub
 
     # The load task of one table is cleared in Airflow after its file was corrected: same run, but a later time.
@@ -426,10 +427,10 @@ def test_same_customer_number_in_a_second_source_does_not_double_sales(vault):
     vault.deliver(dec)
     vault.run(DEC)
     # The hub as it looks once another system has delivered customers with the same numbers.
-    vault.query("INSERT INTO SDG_DEV.RAW_VAULT.HUB_CUSTOMER (HK_CUSTOMER, SOURCE_KEY, CUSTOMER_KEY, LOAD_DATETIME, RECORD_SOURCE) "
-                "SELECT MD5_BINARY('CRM' || CUSTOMER_KEY), 'CRM', CUSTOMER_KEY, LOAD_DATETIME, 'CRM.CUSTOMER' FROM SDG_DEV.RAW_VAULT.HUB_CUSTOMER")
+    vault.query(f"INSERT INTO {RAW_VAULT}.HUB_CUSTOMER (HK_CUSTOMER, SOURCE_KEY, CUSTOMER_KEY, LOAD_DATETIME, RECORD_SOURCE) "
+                f"SELECT MD5_BINARY('CRM' || CUSTOMER_KEY), 'CRM', CUSTOMER_KEY, LOAD_DATETIME, 'CRM.CUSTOMER' FROM {RAW_VAULT}.HUB_CUSTOMER")
     vault.server.dbt(DEC, "run_2", "--select", "bridge_order_line", "fact_sales")
-    assert vault.query("SELECT COUNT(*) FROM SDG_DEV.MART.FACT_SALES") == [(len(dec["lineitem"]) - 1,)]
+    assert vault.query(f"SELECT COUNT(*) FROM {MART}.FACT_SALES") == [(len(dec["lineitem"]) - 1,)]
 
 
 @needs_dbt
@@ -442,18 +443,18 @@ def test_personal_data_of_one_customer_can_be_erased(vault):
         jan.set("customer", row, column, "ERASED")
     vault.deliver(dec)
     vault.run(DEC)
-    sales = "SELECT COUNT(*), SUM(NET_AMOUNT) FROM SDG_DEV.MART.FACT_SALES WHERE ORDER_DATE < '2026-01-01'"
+    sales = f"SELECT COUNT(*), SUM(NET_AMOUNT) FROM {MART}.FACT_SALES WHERE ORDER_DATE < '2026-01-01'"
     before = vault.query(sales)
-    vault.query(f"UPDATE SDG_DEV.RAW_TPCH.CUSTOMER SET C_NAME = NULL, C_ADDRESS = NULL, C_PHONE = NULL, C_COMMENT = NULL WHERE C_CUSTKEY = '{key}'")
-    vault.query("DELETE FROM SDG_DEV.PERSONAL_DATA.SAT_CUSTOMER_PERSONAL WHERE HK_CUSTOMER IN "
-                f"(SELECT HK_CUSTOMER FROM SDG_DEV.RAW_VAULT.HUB_CUSTOMER WHERE CUSTOMER_KEY = {key})")
+    vault.query(f"UPDATE {RAW}.CUSTOMER SET C_NAME = NULL, C_ADDRESS = NULL, C_PHONE = NULL, C_COMMENT = NULL WHERE C_CUSTKEY = '{key}'")
+    vault.query(f"DELETE FROM {PERSONAL}.SAT_CUSTOMER_PERSONAL WHERE HK_CUSTOMER IN "
+                f"(SELECT HK_CUSTOMER FROM {RAW_VAULT}.HUB_CUSTOMER WHERE CUSTOMER_KEY = {key})")
     vault.deliver(jan)
     vault.run(JAN)
-    personal = f"SELECT CUSTOMER_NAME, PHONE FROM SDG_DEV.PERSONAL_DATA.DIM_CUSTOMER_PERSONAL WHERE CUSTOMER_KEY = {key}"
+    personal = f"SELECT CUSTOMER_NAME, PHONE FROM {PERSONAL}.DIM_CUSTOMER_PERSONAL WHERE CUSTOMER_KEY = {key}"
     assert vault.query(personal) == [("ERASED", "ERASED")]
-    assert vault.query(f"SELECT COUNT(*) FROM SDG_DEV.RAW_TPCH.CUSTOMER WHERE C_NAME = '{name}'") == [(0,)]
+    assert vault.query(f"SELECT COUNT(*) FROM {RAW}.CUSTOMER WHERE C_NAME = '{name}'") == [(0,)]
     assert vault.query(sales) == before
-    assert vault.query(f"SELECT MIN(VALID_FROM) = '2025-12-01' FROM SDG_DEV.MART.DIM_CUSTOMER WHERE CUSTOMER_KEY = {key}") == [(True,)]
+    assert vault.query(f"SELECT MIN(VALID_FROM) = '2025-12-01' FROM {MART}.DIM_CUSTOMER WHERE CUSTOMER_KEY = {key}") == [(True,)]
 
 
 @needs_dbt
@@ -486,16 +487,16 @@ def test_bridges_follow_a_moved_customer_country_and_order(vault):
             nations |= column(files, entity, f"{prefix}_{'custkey' if prefix == 'c' else 'suppkey'}", f"{prefix}_nationkey")
             expected |= {(month, key, nation, region[nation]) for key, nation in nations.items()}
         found = vault.query(
-            f"SELECT MONTH(b.AS_OF_DATE), h.{entity}_KEY, n.NATION_KEY, r.REGION_KEY FROM SDG_DEV.BUSINESS_VAULT.BRIDGE_{entity}_REGION b "
-            f"JOIN SDG_DEV.RAW_VAULT.HUB_{entity} h ON h.HK_{entity} = b.HK_{entity} "
-            "JOIN SDG_DEV.RAW_VAULT.HUB_NATION n ON n.HK_NATION = b.HK_NATION JOIN SDG_DEV.RAW_VAULT.HUB_REGION r ON r.HK_REGION = b.HK_REGION")
+            f"SELECT MONTH(b.AS_OF_DATE), h.{entity}_KEY, n.NATION_KEY, r.REGION_KEY FROM {BUSINESS_VAULT}.BRIDGE_{entity}_REGION b "
+            f"JOIN {RAW_VAULT}.HUB_{entity} h ON h.HK_{entity} = b.HK_{entity} "
+            f"JOIN {RAW_VAULT}.HUB_NATION n ON n.HK_NATION = b.HK_NATION JOIN {RAW_VAULT}.HUB_REGION r ON r.HK_REGION = b.HK_REGION")
         assert sorted(tuple(map(int, r)) for r in found) == sorted(expected)
 
     customers = column(dec, "orders", "o_orderkey", "o_custkey") | column(jan, "orders", "o_orderkey", "o_custkey")
     lines = [(int(r[0]), customers[int(r[0])]) for files in (dec, jan) for r in files["lineitem"][1:]]  # l_orderkey is the first column
-    found = vault.query("SELECT ORDER_KEY, CUSTOMER_KEY FROM SDG_DEV.BUSINESS_VAULT.BRIDGE_ORDER_LINE")
+    found = vault.query(f"SELECT ORDER_KEY, CUSTOMER_KEY FROM {BUSINESS_VAULT}.BRIDGE_ORDER_LINE")
     assert sorted(tuple(map(int, r)) for r in found) == sorted(lines)
-    assert vault.query("SELECT COUNT(*) FROM SDG_DEV.RAW_VAULT.LINK_ORDER_CUSTOMER") == [(len(customers) + 1,)]  # both link rows are there
+    assert vault.query(f"SELECT COUNT(*) FROM {RAW_VAULT}.LINK_ORDER_CUSTOMER") == [(len(customers) + 1,)]  # both link rows are there
 
 
 @needs_dbt
@@ -504,12 +505,12 @@ def test_incremental_tables_equal_a_full_rebuild(vault, monkeypatch):
 
     The rebuild compares each mart row with the row before it, so equal rows keep CREATED_AT, UPDATED_AT and RUN_ID too.
     """
-    tables = [("BUSINESS_VAULT", t) for t in ("PIT_CUSTOMER", "PIT_SUPPLIER", "PIT_PART", "PIT_PART_SUPPLIER", "PIT_NATION", "BSAT_ORDER_LINE",
+    tables = [(BUSINESS_VAULT, t) for t in ("PIT_CUSTOMER", "PIT_SUPPLIER", "PIT_PART", "PIT_PART_SUPPLIER", "PIT_NATION", "BSAT_ORDER_LINE",
                                               "BRIDGE_ORDER_LINE", "BRIDGE_CUSTOMER_REGION", "BRIDGE_SUPPLIER_REGION")]
-    tables += [("MART", "FACT_SALES"), ("MART", "FACT_INVENTORY")]
+    tables += [(MART, "FACT_SALES"), (MART, "FACT_INVENTORY")]
 
     def content():
-        return {t: sorted(vault.query(f"SELECT * FROM SDG_DEV.{s}.{t}"), key=repr) for s, t in tables}
+        return {t: sorted(vault.query(f"SELECT * FROM {s}.{t}"), key=repr) for s, t in tables}
 
     def load(files):
         vault.deliver(files)
@@ -563,12 +564,12 @@ def test_corrected_file_drops_and_moves_lines(vault):
 
     def in_mart():
         return sorted(tuple(map(int, r)) for r in vault.query(
-            "SELECT f.ORDER_KEY, f.LINE_NUMBER, p.PART_KEY, s.SUPPLIER_KEY FROM SDG_DEV.MART.FACT_SALES f "
-            "JOIN SDG_DEV.MART.DIM_PART p ON p.PART_SK = f.PART_SK JOIN SDG_DEV.MART.DIM_SUPPLIER s ON s.SUPPLIER_SK = f.SUPPLIER_SK"))
+            f"SELECT f.ORDER_KEY, f.LINE_NUMBER, p.PART_KEY, s.SUPPLIER_KEY FROM {MART}.FACT_SALES f "
+            f"JOIN {MART}.DIM_PART p ON p.PART_SK = f.PART_SK JOIN {MART}.DIM_SUPPLIER s ON s.SUPPLIER_SK = f.SUPPLIER_SK"))
 
     def tables():
-        return {t: sorted(vault.query(f"SELECT * FROM SDG_DEV.{t}"), key=repr)
-                for t in ("BUSINESS_VAULT.BSAT_ORDER_LINE", "BUSINESS_VAULT.BRIDGE_ORDER_LINE", "MART.FACT_SALES")}
+        return {t: sorted(vault.query(f"SELECT * FROM {t}"), key=repr)
+                for t in (f"{BUSINESS_VAULT}.BSAT_ORDER_LINE", f"{BUSINESS_VAULT}.BRIDGE_ORDER_LINE", f"{MART}.FACT_SALES")}
 
     def load(files):
         vault.deliver(files)
@@ -604,7 +605,7 @@ def test_corrected_file_drops_and_moves_lines(vault):
     load(fixed)
     after = tables()
     assert warned(len(sizes[gone]) + 1)
-    run_ids = vault.query("SELECT ORDER_KEY, LINE_NUMBER, CREATED_AT < UPDATED_AT FROM SDG_DEV.MART.FACT_SALES WHERE RUN_ID = 'run_3'")
+    run_ids = vault.query(f"SELECT ORDER_KEY, LINE_NUMBER, CREATED_AT < UPDATED_AT FROM {MART}.FACT_SALES WHERE RUN_ID = 'run_3'")
     assert [tuple(map(int, r)) for r in run_ids] == [(int(moved), int(line[line_key]), 1)]  # the other lines were not touched
     load(fixed)
     assert tables() == after  # a plain repeat changes nothing, technical columns included
@@ -613,7 +614,7 @@ def test_corrected_file_drops_and_moves_lines(vault):
 
     load(jan)  # the first file was right after all: no satellite gets a new line row, yet everything is back
     restored = tables()
-    for name in ("BUSINESS_VAULT.BSAT_ORDER_LINE", "BUSINESS_VAULT.BRIDGE_ORDER_LINE"):
+    for name in (f"{BUSINESS_VAULT}.BSAT_ORDER_LINE", f"{BUSINESS_VAULT}.BRIDGE_ORDER_LINE"):
         assert restored[name] == before[name]
     assert warned(0)
     assert vault.status(JAN) == ["SUCCESS"] * 4  # so the next month is not refused
@@ -638,8 +639,8 @@ def test_stock_position_missing_from_a_file_is_not_counted_that_month(vault):
 
     def stock():
         return sorted(tuple(map(int, r)) for r in vault.query(
-            "SELECT YEAR(f.SNAPSHOT_DATE) * 100 + MONTH(f.SNAPSHOT_DATE), p.PART_KEY, s.SUPPLIER_KEY, f.AVAILABLE_QUANTITY FROM SDG_DEV.MART.FACT_INVENTORY f "
-            "JOIN SDG_DEV.MART.DIM_PART p ON p.PART_SK = f.PART_SK JOIN SDG_DEV.MART.DIM_SUPPLIER s ON s.SUPPLIER_SK = f.SUPPLIER_SK"))
+            f"SELECT YEAR(f.SNAPSHOT_DATE) * 100 + MONTH(f.SNAPSHOT_DATE), p.PART_KEY, s.SUPPLIER_KEY, f.AVAILABLE_QUANTITY FROM {MART}.FACT_INVENTORY f "
+            f"JOIN {MART}.DIM_PART p ON p.PART_SK = f.PART_SK JOIN {MART}.DIM_SUPPLIER s ON s.SUPPLIER_SK = f.SUPPLIER_SK"))
 
     def load(files, *months):
         """Load one month. The fact must equal the files of all months so far."""

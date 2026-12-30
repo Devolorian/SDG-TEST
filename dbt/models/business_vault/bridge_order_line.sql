@@ -1,6 +1,6 @@
 -- Bridge from the order line to its order, customer, part, supplier and stock: three links walked once, with the hub keys.
 -- The sales fact reads this table instead of the hubs and links.
-{{ config(materialized='incremental', incremental_strategy='merge', unique_key=['HK_ORDER', 'LINE_NUMBER'], on_schema_change='fail', pre_hook="{{ delete_lines_not_in(ref('bsat_order_line'), 'HK_ORDER', 'ORDER_MONTH') }}", schema='BUSINESS_VAULT', tags=['sdg_monthly_load', 'business_vault']) }}
+{{ config(materialized='incremental', incremental_strategy='merge', unique_key=['HK_ORDER', 'LINE_NUMBER'], on_schema_change='fail', pre_hook="{{ delete_lines_not_in(ref('bsat_order_line'), 'HK_ORDER', 'ORDER_MONTH') }}") }}
 
 WITH {% if is_incremental() %}changed AS (
   {{ changed_orders() }}

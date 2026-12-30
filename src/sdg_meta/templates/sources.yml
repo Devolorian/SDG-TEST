@@ -2,7 +2,7 @@
 version: 2
 sources:
 [% for system, schema in raw_schemas.items() %]
-  - name: [[ schema | lower ]]
+  - name: raw_[[ system | lower ]]
     database: "{{ target.database }}"
     schema: [[ schema ]]
     tables:
@@ -10,7 +10,7 @@ sources:
         description: [[ e.description | tojson ]]
 [% endfor %]
 [% endfor %]
-  - name: [[ schemas.control | lower ]]
+  - name: control
     database: "{{ target.database }}"
     schema: [[ schemas.control ]]
     tables:

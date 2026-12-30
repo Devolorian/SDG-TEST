@@ -11,9 +11,9 @@ SELECT
 [% endfor %]  '[[ source_key ]]' AS SOURCE_KEY,
   '[[ record_source ]]' AS RECORD_SOURCE,
   COALESCE((
-    SELECT MAX(run.LOADED_AT) FROM {{ source('[[ schemas.control | lower ]]', 'PIPELINE_RUN') }} run
+    SELECT MAX(run.LOADED_AT) FROM {{ source('control', 'PIPELINE_RUN') }} run
     WHERE run.PIPELINE = '[[ e.pipeline ]]' AND run.RUN_ID = _RUN_ID
   ), _LOADED_AT) AS LOAD_DATETIME,
   TO_DATE(_PERIOD || '01', 'YYYYMMDD') AS EFFECTIVE_FROM
-FROM {{ source('[[ raw_schema | lower ]]', '[[ e.target.table ]]') }}
+FROM {{ source('raw_[[ e.source.system | lower ]]', '[[ e.target.table ]]') }}
 WHERE _PERIOD = '{{ load_period() }}'

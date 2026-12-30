@@ -21,6 +21,7 @@
         "timeout_minutes": {"type": "integer", "minimum": 1}
       }
     },
+    "dbt_folders": {"type": "array", "uniqueItems": true, "items": {"enum": ["business_vault", "mart", "personal"]}, "description": "Folders in dbt/models with hand-written models that this pipeline builds"},
     "tags": {"type": "array", "items": {"type": "string"}}
   }
 }

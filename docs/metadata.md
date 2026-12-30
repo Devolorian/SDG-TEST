@@ -4,12 +4,12 @@ One YAML file describes each source table. `sdg-meta` checks these files and bui
 
 | File | What it describes | What is built from it |
 | --- | --- | --- |
-| `metadata/platform.yml` | Environments, databases, roles, warehouses, schemas, landing zone, file formats | Connections, stage, dbt profile |
-| `metadata/pipelines/*.yml` | Schedule, retries, timeouts, parallelism, archive name | One DAG per file |
+| `metadata/platform.yml` | Environments, databases, roles, warehouses, schemas, landing zone, file formats | Connections, stage, dbt profile, `dbt_project.yml` |
+| `metadata/pipelines/*.yml` | Schedule, retries, timeouts, parallelism, archive name, folders with hand-written dbt models | One DAG per file, the tag that selects its models |
 | `metadata/sources.yml` | Source systems: three-letter key and description | `RAW_VAULT.REF_SOURCE`, `SOURCE_KEY` in the hubs and in all hub and link hashes |
 | `metadata/entities/*.yml` | File, columns and types, key, load type, hubs, links, satellites, checks | Load and check SQL, `STAGING` and `RAW_VAULT` models, a task group in the DAG |
 
-`metadata/schema/*.json` holds the rules these files must follow. The results go to `generated/` and `dbt/models/generated/`. Never edit those two folders. They are kept in Git so that a review shows what a metadata change does.
+`metadata/schema/*.json` holds the rules these files must follow. The results go to `generated/`, `dbt/models/generated/` and `dbt/dbt_project.yml`. Never edit them; the template of the last one is `src/sdg_meta/templates/dbt_project.yml`. They are kept in Git so that a review shows what a metadata change does.
 
 ## Commands
 
@@ -36,6 +36,9 @@ Metadata has 1 problem(s). Nothing was generated.
 | Add a source system | Add it to `metadata/sources.yml` with a new three-letter key, then name it in `source.system` of its tables |
 | Add a column | Add a line under `columns`; it reaches RAW, staging and the satellite. Existing keys get one new satellite version, because the hash now covers one more column |
 | Mark a column as personal data | `personal: true` on the column; it moves to the satellite with `personal: true`, in the schema `PERSONAL_DATA` |
+| Rename a schema | `schemas` in `platform.yml`. If it already holds data, first run `ALTER SCHEMA old RENAME TO new` in Snowflake; otherwise the next run creates an empty one |
+| Rename the pipeline | Its file in `metadata/pipelines/`, the name in it, and `pipeline` in the entity files |
+| Add a Business Vault or mart model | A SQL file in `dbt/models/business_vault/`, `mart/` or `personal/`. The folder gives it the schema and the pipeline |
 | Pause a table | `enabled: false`. The mart reads all eight tables, so also disable the mart models that use it |
 | Add a data check | Add a line under `checks`, with `severity: error` or `warn` |
 | Schedule the DAG | `schedule` in the pipeline file |
