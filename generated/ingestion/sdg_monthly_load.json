@@ -1,0 +1,432 @@
+{
+  "pipeline": "sdg_monthly_load",
+  "environment": "dev",
+  "archive": "{period}_sample.zip",
+  "entities": [
+    {
+      "entity": "customer",
+      "source": "{period}/customer.csv",
+      "format": "csv_utf8",
+      "target": "SDG_DEV.RAW.CUSTOMER",
+      "load_type": "full_snapshot",
+      "columns": {
+        "c_custkey": "integer",
+        "c_name": "string",
+        "c_address": "string",
+        "c_nationkey": "integer",
+        "c_phone": "string",
+        "c_acctbal": "decimal(15,2)",
+        "c_mktsegment": "string",
+        "c_comment": "string"
+      },
+      "primary_key": [
+        "c_custkey"
+      ],
+      "checked_after": [
+        "nation"
+      ],
+      "checks": [
+        {
+          "name": "file_has_rows",
+          "severity": "error"
+        },
+        {
+          "name": "required_values",
+          "severity": "error"
+        },
+        {
+          "name": "primary_key_unique",
+          "severity": "error"
+        },
+        {
+          "name": "values_match_types",
+          "severity": "error"
+        },
+        {
+          "name": "keys_missing_since_previous_period",
+          "severity": "warn"
+        },
+        {
+          "name": "nation_exists",
+          "severity": "error"
+        }
+      ],
+      "execution": {
+        "retries": 2,
+        "retry_delay_minutes": 1,
+        "timeout_minutes": 30
+      }
+    },
+    {
+      "entity": "lineitem",
+      "source": "{period}/lineitem.csv",
+      "format": "csv_utf8",
+      "target": "SDG_DEV.RAW.LINEITEM",
+      "load_type": "incremental",
+      "columns": {
+        "l_orderkey": "integer",
+        "l_partkey": "integer",
+        "l_suppkey": "integer",
+        "l_linenumber": "integer",
+        "l_quantity": "decimal(15,2)",
+        "l_extendedprice": "decimal(15,2)",
+        "l_discount": "decimal(15,2)",
+        "l_tax": "decimal(15,2)",
+        "l_returnflag": "string",
+        "l_linestatus": "string",
+        "l_shipdate": "date",
+        "l_commitdate": "date",
+        "l_receiptdate": "date",
+        "l_shipinstruct": "string",
+        "l_shipmode": "string",
+        "l_comment": "string"
+      },
+      "primary_key": [
+        "l_orderkey",
+        "l_linenumber"
+      ],
+      "checked_after": [
+        "orders",
+        "partsupp"
+      ],
+      "checks": [
+        {
+          "name": "file_has_rows",
+          "severity": "error"
+        },
+        {
+          "name": "required_values",
+          "severity": "error"
+        },
+        {
+          "name": "primary_key_unique",
+          "severity": "error"
+        },
+        {
+          "name": "values_match_types",
+          "severity": "error"
+        },
+        {
+          "name": "order_exists",
+          "severity": "error"
+        },
+        {
+          "name": "part_supplier_exists",
+          "severity": "error"
+        },
+        {
+          "name": "received_after_shipped",
+          "severity": "warn"
+        }
+      ],
+      "execution": {
+        "retries": 2,
+        "retry_delay_minutes": 1,
+        "timeout_minutes": 30
+      }
+    },
+    {
+      "entity": "nation",
+      "source": "{period}/nation.csv",
+      "format": "csv_utf8",
+      "target": "SDG_DEV.RAW.NATION",
+      "load_type": "full_snapshot",
+      "columns": {
+        "n_nationkey": "integer",
+        "n_name": "string",
+        "n_regionkey": "integer",
+        "n_comment": "string"
+      },
+      "primary_key": [
+        "n_nationkey"
+      ],
+      "checked_after": [
+        "region"
+      ],
+      "checks": [
+        {
+          "name": "file_has_rows",
+          "severity": "error"
+        },
+        {
+          "name": "required_values",
+          "severity": "error"
+        },
+        {
+          "name": "primary_key_unique",
+          "severity": "error"
+        },
+        {
+          "name": "values_match_types",
+          "severity": "error"
+        },
+        {
+          "name": "keys_missing_since_previous_period",
+          "severity": "warn"
+        },
+        {
+          "name": "region_exists",
+          "severity": "error"
+        }
+      ],
+      "execution": {
+        "retries": 2,
+        "retry_delay_minutes": 1,
+        "timeout_minutes": 30
+      }
+    },
+    {
+      "entity": "orders",
+      "source": "{period}/orders.csv",
+      "format": "csv_utf8",
+      "target": "SDG_DEV.RAW.ORDERS",
+      "load_type": "incremental",
+      "columns": {
+        "o_orderkey": "integer",
+        "o_custkey": "integer",
+        "o_orderstatus": "string",
+        "o_totalprice": "decimal(15,2)",
+        "o_orderdate": "date",
+        "o_orderpriority": "string",
+        "o_clerk": "string",
+        "o_shippriority": "integer",
+        "o_comment": "string"
+      },
+      "primary_key": [
+        "o_orderkey"
+      ],
+      "checked_after": [
+        "customer"
+      ],
+      "checks": [
+        {
+          "name": "file_has_rows",
+          "severity": "error"
+        },
+        {
+          "name": "required_values",
+          "severity": "error"
+        },
+        {
+          "name": "primary_key_unique",
+          "severity": "error"
+        },
+        {
+          "name": "values_match_types",
+          "severity": "error"
+        },
+        {
+          "name": "customer_exists",
+          "severity": "error"
+        }
+      ],
+      "execution": {
+        "retries": 2,
+        "retry_delay_minutes": 1,
+        "timeout_minutes": 30
+      }
+    },
+    {
+      "entity": "part",
+      "source": "{period}/part.csv",
+      "format": "csv_utf8",
+      "target": "SDG_DEV.RAW.PART",
+      "load_type": "full_snapshot",
+      "columns": {
+        "p_partkey": "integer",
+        "p_name": "string",
+        "p_mfgr": "string",
+        "p_brand": "string",
+        "p_type": "string",
+        "p_size": "integer",
+        "p_container": "string",
+        "p_retailprice": "decimal(15,2)",
+        "p_comment": "string"
+      },
+      "primary_key": [
+        "p_partkey"
+      ],
+      "checked_after": [],
+      "checks": [
+        {
+          "name": "file_has_rows",
+          "severity": "error"
+        },
+        {
+          "name": "required_values",
+          "severity": "error"
+        },
+        {
+          "name": "primary_key_unique",
+          "severity": "error"
+        },
+        {
+          "name": "values_match_types",
+          "severity": "error"
+        },
+        {
+          "name": "keys_missing_since_previous_period",
+          "severity": "warn"
+        }
+      ],
+      "execution": {
+        "retries": 2,
+        "retry_delay_minutes": 1,
+        "timeout_minutes": 30
+      }
+    },
+    {
+      "entity": "partsupp",
+      "source": "{period}/partsupp.csv",
+      "format": "csv_utf8",
+      "target": "SDG_DEV.RAW.PARTSUPP",
+      "load_type": "full_snapshot",
+      "columns": {
+        "ps_partkey": "integer",
+        "ps_suppkey": "integer",
+        "ps_availqty": "integer",
+        "ps_supplycost": "decimal(15,2)",
+        "ps_comment": "string"
+      },
+      "primary_key": [
+        "ps_partkey",
+        "ps_suppkey"
+      ],
+      "checked_after": [
+        "part",
+        "supplier"
+      ],
+      "checks": [
+        {
+          "name": "file_has_rows",
+          "severity": "error"
+        },
+        {
+          "name": "required_values",
+          "severity": "error"
+        },
+        {
+          "name": "primary_key_unique",
+          "severity": "error"
+        },
+        {
+          "name": "values_match_types",
+          "severity": "error"
+        },
+        {
+          "name": "keys_missing_since_previous_period",
+          "severity": "warn"
+        },
+        {
+          "name": "part_exists",
+          "severity": "error"
+        },
+        {
+          "name": "supplier_exists",
+          "severity": "error"
+        }
+      ],
+      "execution": {
+        "retries": 2,
+        "retry_delay_minutes": 1,
+        "timeout_minutes": 30
+      }
+    },
+    {
+      "entity": "region",
+      "source": "{period}/region.csv",
+      "format": "csv_utf8",
+      "target": "SDG_DEV.RAW.REGION",
+      "load_type": "full_snapshot",
+      "columns": {
+        "r_regionkey": "integer",
+        "r_name": "string",
+        "r_comment": "string"
+      },
+      "primary_key": [
+        "r_regionkey"
+      ],
+      "checked_after": [],
+      "checks": [
+        {
+          "name": "file_has_rows",
+          "severity": "error"
+        },
+        {
+          "name": "required_values",
+          "severity": "error"
+        },
+        {
+          "name": "primary_key_unique",
+          "severity": "error"
+        },
+        {
+          "name": "values_match_types",
+          "severity": "error"
+        },
+        {
+          "name": "keys_missing_since_previous_period",
+          "severity": "warn"
+        }
+      ],
+      "execution": {
+        "retries": 2,
+        "retry_delay_minutes": 1,
+        "timeout_minutes": 30
+      }
+    },
+    {
+      "entity": "supplier",
+      "source": "{period}/supplier.csv",
+      "format": "csv_utf8",
+      "target": "SDG_DEV.RAW.SUPPLIER",
+      "load_type": "full_snapshot",
+      "columns": {
+        "s_suppkey": "integer",
+        "s_name": "string",
+        "s_address": "string",
+        "s_nationkey": "integer",
+        "s_phone": "string",
+        "s_acctbal": "decimal(15,2)",
+        "s_comment": "string"
+      },
+      "primary_key": [
+        "s_suppkey"
+      ],
+      "checked_after": [
+        "nation"
+      ],
+      "checks": [
+        {
+          "name": "file_has_rows",
+          "severity": "error"
+        },
+        {
+          "name": "required_values",
+          "severity": "error"
+        },
+        {
+          "name": "primary_key_unique",
+          "severity": "error"
+        },
+        {
+          "name": "values_match_types",
+          "severity": "error"
+        },
+        {
+          "name": "keys_missing_since_previous_period",
+          "severity": "warn"
+        },
+        {
+          "name": "nation_exists",
+          "severity": "error"
+        }
+      ],
+      "execution": {
+        "retries": 2,
+        "retry_delay_minutes": 1,
+        "timeout_minutes": 30
+      }
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+pipeline: sdg_monthly_load
+description: Monthly TPC-H style load, from the delivered archive to the Raw Vault
+owner: data-platform
+schedule: null                   # manual trigger with a period; set a cron expression to schedule it
+default_period_offset_months: -1 # used only with a schedule: a run in February loads January
+start_date: "2025-12-01"
+archive: "{period}_sample.zip"   # remove this line if files are delivered unpacked
+max_active_tasks: 8
+execution:
+  retries: 2
+  retry_delay_minutes: 1
+  timeout_minutes: 30
+tags: [sdg, data-vault]

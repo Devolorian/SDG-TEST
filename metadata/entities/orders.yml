@@ -1,0 +1,27 @@
+entity: orders
+description: Order headers; each delivery holds only the orders of its month
+pipeline: sdg_monthly_load
+source: {system: TPCH, path: "{period}/orders.csv", format: csv_utf8}
+target: {table: ORDERS}
+load: {type: incremental}
+columns:
+  - {name: o_orderkey, type: integer}
+  - {name: o_custkey, type: integer}
+  - {name: o_orderstatus, type: string}
+  - {name: o_totalprice, type: "decimal(15,2)"}
+  - {name: o_orderdate, type: date}
+  - {name: o_orderpriority, type: string}
+  - {name: o_clerk, type: string}
+  - {name: o_shippriority, type: integer}
+  - {name: o_comment, type: string, nullable: true}
+primary_key: [o_orderkey]
+vault:
+  hubs:
+    order: [o_orderkey]
+    customer: [o_custkey]
+  links:
+    order_customer: {hubs: [order, customer]}
+  satellites:
+    order: {hub: order}
+checks:
+  - {name: customer_exists, foreign_key: [o_custkey], references: customer}

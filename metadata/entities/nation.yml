@@ -1,0 +1,22 @@
+entity: nation
+description: Countries and the region each belongs to
+pipeline: sdg_monthly_load
+source: {system: TPCH, path: "{period}/nation.csv", format: csv_utf8}
+target: {table: NATION}
+load: {type: full_snapshot}
+columns:
+  - {name: n_nationkey, type: integer}
+  - {name: n_name, type: string}
+  - {name: n_regionkey, type: integer}
+  - {name: n_comment, type: string, nullable: true}
+primary_key: [n_nationkey]
+vault:
+  hubs:
+    nation: [n_nationkey]
+    region: [n_regionkey]
+  links:
+    nation_region: {hubs: [nation, region]}
+  satellites:
+    nation: {hub: nation}
+checks:
+  - {name: region_exists, foreign_key: [n_regionkey], references: region}

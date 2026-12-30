@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Platform: object names, environments, file formats",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["environments", "schemas", "landing", "formats"],
+  "properties": {
+    "environments": {
+      "type": "object", "minProperties": 1,
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["database", "connection_id", "load", "transform"],
+        "properties": {
+          "database": {"$ref": "#/$defs/object"},
+          "connection_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]+$"},
+          "load": {"$ref": "#/$defs/compute"},
+          "transform": {"$ref": "#/$defs/compute"}
+        }
+      }
+    },
+    "schemas": {
+      "type": "object", "additionalProperties": false, "required": ["raw", "staging", "raw_vault", "control"],
+      "properties": {
+        "raw": {"$ref": "#/$defs/object"}, "staging": {"$ref": "#/$defs/object"},
+        "raw_vault": {"$ref": "#/$defs/object"}, "control": {"$ref": "#/$defs/object"}
+      }
+    },
+    "landing": {
+      "type": "object", "additionalProperties": false, "required": ["mode", "root", "stage"],
+      "properties": {
+        "mode": {"enum": ["local", "external_stage"]},
+        "root": {"type": "string", "pattern": "^(/|[a-z0-9]+://)[A-Za-z0-9_./-]*[^/]$"},
+        "stage": {"$ref": "#/$defs/object"},
+        "storage_integration": {"$ref": "#/$defs/object"}
+      },
+      "if": {"properties": {"mode": {"const": "external_stage"}}},
+      "then": {"required": ["storage_integration"]}
+    },
+    "formats": {
+      "type": "object", "minProperties": 1, "propertyNames": {"pattern": "^[a-z][a-z0-9_]*$"},
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["type", "delimiter", "quote", "encoding"],
+        "properties": {
+          "type": {"const": "csv"},
+          "delimiter": {"type": "string", "minLength": 1, "maxLength": 1},
+          "quote": {"enum": ["\"", "'"]},
+          "encoding": {"enum": ["UTF8", "ISO88591", "WINDOWS1252"]}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "object": {"type": "string", "pattern": "^[A-Z][A-Z0-9_]*$"},
+    "compute": {
+      "type": "object", "additionalProperties": false, "required": ["role", "warehouse"],
+      "properties": {"role": {"$ref": "#/$defs/object"}, "warehouse": {"$ref": "#/$defs/object"}}
+    }
+  }
+}

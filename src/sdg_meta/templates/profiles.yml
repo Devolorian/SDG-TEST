@@ -1,0 +1,15 @@
+# [[ banner ]]
+# Names come from metadata/platform.yml; the account and the key come from environment variables.
+sdg:
+  target: [[ env_name ]]
+  outputs:
+    [[ env_name ]]:
+      type: snowflake
+      account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+      user: "{{ env_var('SNOWFLAKE_USER') }}"
+      private_key_path: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PATH') }}"
+      role: [[ env.transform.role ]]
+      warehouse: [[ env.transform.warehouse ]]
+      database: [[ env.database ]]
+      schema: [[ schemas.staging ]]
+      threads: 4

@@ -1,0 +1,25 @@
+[project]
+name = "sdg-meta"
+version = "0.1.0"
+description = "Builds ingestion SQL, dbt models and Airflow DAGs from table descriptions"
+requires-python = ">=3.11"
+dependencies = ["jinja2>=3.1", "jsonschema>=4.20", "pyyaml>=6.0"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+sdg-meta = "sdg_meta.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+sdg_meta = ["templates/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

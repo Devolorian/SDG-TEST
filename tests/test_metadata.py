@@ -1,0 +1,135 @@
+"""The generator: clear errors for bad metadata, and behaviour that changes with the metadata alone."""
+import ast
+import shutil
+from pathlib import Path
+
+import pytest
+
+from sdg_meta.cli import main
+from sdg_meta.loader import MetadataError, load
+from sdg_meta.render import differences, render
+
+ROOT = Path(__file__).resolve().parents[1]
+PIPE = "sdg_monthly_load"
+DAG = f"generated/dags/{PIPE}.py"
+
+
+@pytest.fixture
+def project(tmp_path):
+    shutil.copytree(ROOT / "metadata", tmp_path / "metadata")
+    return tmp_path
+
+
+def edit(project, file, old, new):
+    path = project / "metadata" / file
+    text = path.read_text(encoding="utf-8")
+    assert old in text
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+
+def build(project, env="dev"):
+    files = render(load(project), env)
+    for path, text in files.items():
+        if path.endswith(".py"):
+            ast.parse(text)
+    return files
+
+
+def test_committed_files_are_up_to_date():
+    assert differences(ROOT, build(ROOT)) == ([], [])
+
+
+@pytest.mark.parametrize("file, old, new, expected", [
+    ("entities/customer.yml", "type: full_snapshot", "type: full_snapshoot", "customer.yml:6: load.type: 'full_snapshoot' is not allowed. Did you mean 'full_snapshot'?"),
+    ("entities/customer.yml", "primary_key:", "primary_keys:", "primary_keys: unknown setting. Did you mean 'primary_key'?"),
+    ("entities/customer.yml", "target: {table: CUSTOMER}\n", "", "required setting 'target' is missing"),
+    ("entities/customer.yml", '"decimal(15,2)"', "money", "customer.yml:13: columns[5].type: 'money' is not valid; expected one of string, integer"),
+    ("entities/customer.yml", "[c_custkey]", "[c_custky]", "column 'c_custky' is not in 'columns'. Did you mean 'c_custkey'?"),
+    ("entities/customer.yml", "references: nation", "references: nations", "entity 'nations' does not exist. Did you mean 'nation'?"),
+    ("entities/customer.yml", "pipeline: sdg_monthly_load", "pipeline: sdg_montly_load", "Did you mean 'sdg_monthly_load'?"),
+    ("entities/customer.yml", "format: csv_utf8", "format: csv", "format 'csv' is not in platform.yml"),
+    ("entities/customer.yml", "{period}/customer.csv", "customer.csv", "expected a relative path that contains {period}"),
+    ("entities/customer.yml", "description:", "entity: customer\ndescription:", "customer.yml:2: not valid YAML: key 'entity' is repeated"),
+    ("entities/customer.yml", "columns:", "columns: [", "customer.yml"),
+    ("entities/customer.yml", "entity: customer", "entity: client", "must match the file name"),
+    ("entities/customer.yml", "table: CUSTOMER", "table: NATION", "table 'NATION' is already used by"),
+    ("entities/customer.yml", "{name: c_nationkey, type: integer}", "{name: c_nationkey, type: string}", "would get a different hash"),
+    ("entities/customer.yml", "{hub: customer}", "{hub: client}", "hub 'client' is not in this file's 'vault.hubs'"),
+    ("entities/nation.yml", "description:", "enabled: false\ndescription:", "entity 'nation' is disabled"),
+    ("entities/region.yml", "vault:", "depends_on: [lineitem]\nvault:", "in a circle"),
+    ("entities/orders.yml", "references: customer}", "references: customer, expression: 1=1}", "set either 'foreign_key'"),
+    ("platform.yml", "raw: RAW", "raw: raw data", "platform.yml"),
+])
+def test_bad_metadata_stops_the_build(project, capsys, file, old, new, expected):
+    edit(project, file, old, new)
+    assert main(["build", "--root", str(project)]) == 1
+    err = capsys.readouterr().err
+    assert expected in err and "Nothing was generated" in err and "Traceback" not in err
+    assert not (project / "generated").exists()
+
+
+def test_all_problems_are_listed_at_once(project):
+    edit(project, "entities/customer.yml", "[c_custkey]", "[nope]")
+    edit(project, "entities/part.yml", "[p_partkey]", "[nope]")
+    with pytest.raises(MetadataError) as err:
+        load(project)
+    assert {p.split(":")[0] for p in err.value.problems} == {"metadata/entities/customer.yml", "metadata/entities/part.yml"}
+
+
+def test_new_entity_needs_only_a_yaml_file(project):
+    before = build(project)
+    (project / "metadata/entities/promo.yml").write_text("""
+entity: promo
+description: Promotions
+pipeline: sdg_monthly_load
+source: {system: CRM, path: "{period}/promo.csv", format: csv_utf8}
+target: {table: PROMO}
+load: {type: incremental}
+columns:
+  - {name: promo_id, type: integer}
+  - {name: partkey, type: integer}
+  - {name: starts_at, type: timestamp}
+primary_key: [promo_id]
+vault:
+  hubs: {promo: [promo_id], part: [partkey]}
+  links: {promo_part: {hubs: [promo, part]}}
+  satellites: {promo: {hub: promo}}
+checks:
+  - {name: part_exists, foreign_key: [partkey], references: part}
+""")
+    after = build(project)
+    assert "load_part >> checks_promo" in after[DAG] and "ingest_promo" not in before[DAG]
+    assert '"stg_promo"' in after["dbt/models/generated/raw_vault/hub_part.sql"]
+    assert "dbt/models/generated/raw_vault/link_promo_part.sql" in after
+
+
+def test_metadata_changes_reach_every_layer(project):
+    edit(project, "entities/customer.yml", "vault:", "execution: {retries: 5}\ndepends_on: [region]\nvault:")
+    edit(project, "entities/customer.yml", "  - {name: c_comment", "  - {name: c_email, type: string}\n  - {name: c_comment")
+    files = build(project)
+    assert 'default_args={"retries": 5}' in files[DAG] and "gate_region >> load_customer" in files[DAG]
+    assert "ADD COLUMN IF NOT EXISTS C_EMAIL" in files[f"generated/sql/{PIPE}/customer/load.sql"]
+    assert '"C_EMAIL"' in files["dbt/models/generated/raw_vault/sat_customer.sql"]
+
+
+def test_disabled_entity_disappears_and_old_files_are_removed(project):
+    assert main(["build", "--root", str(project)]) == 0
+    edit(project, "entities/lineitem.yml", "description:", "enabled: false\ndescription:")
+    assert main(["check", "--root", str(project)]) == 1
+    assert main(["build", "--root", str(project)]) == 0
+    assert not (project / "dbt/models/generated/raw_vault/sat_order_line.sql").exists()
+    assert "lineitem" not in (project / DAG).read_text()
+    assert main(["check", "--root", str(project)]) == 0
+
+
+def test_environment_schedule_and_cloud_landing_come_from_metadata(project):
+    edit(project, f"pipelines/{PIPE}.yml", "schedule: null", 'schedule: "0 6 3 * *"')
+    edit(project, f"pipelines/{PIPE}.yml", 'archive: "{period}_sample.zip"', "")
+    edit(project, "platform.yml", "mode: local ", "mode: external_stage\n  storage_integration: SDG_S3 ")
+    edit(project, "platform.yml", "root: /opt/airflow/landing", "root: s3://sdg-landing/tpch")
+    files = build(project, "prod")
+    text = "\n".join(files.values())
+    assert "SDG_PROD.RAW.CUSTOMER" in text and "SDG_DEV" not in text and "SDG_MCP" not in text
+    assert "logical_date.subtract(months=1)" in files[DAG] and "unpack_archive" not in files[DAG]
+    assert f"generated/sql/{PIPE}/customer/upload.sql" not in files and "upload_customer" not in files[DAG]
+    assert "STORAGE_INTEGRATION = SDG_S3" in files[f"generated/sql/{PIPE}/setup.sql"]

@@ -1,0 +1,16 @@
+entity: region
+description: Commercial regions
+pipeline: sdg_monthly_load
+source: {system: TPCH, path: "{period}/region.csv", format: csv_utf8}
+target: {table: REGION}
+load: {type: full_snapshot}
+columns:
+  - {name: r_regionkey, type: integer}
+  - {name: r_name, type: string}
+  - {name: r_comment, type: string, nullable: true}
+primary_key: [r_regionkey]
+vault:
+  hubs:
+    region: [r_regionkey]
+  satellites:
+    region: {hub: region}

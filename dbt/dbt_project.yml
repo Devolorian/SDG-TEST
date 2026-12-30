@@ -1,0 +1,11 @@
+name: sdg_data_vault
+version: "1.0.0"
+config-version: 2
+profile: sdg
+model-paths: [models]
+macro-paths: [macros]
+clean-targets: [target, dbt_packages]
+vars:
+  automate_dv:
+    hash: MD5
+    hash_content_casing: DISABLED  # a change of letter case is a real change

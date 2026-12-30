@@ -1,0 +1,25 @@
+entity: supplier
+description: Suppliers with their country and account balance
+pipeline: sdg_monthly_load
+source: {system: TPCH, path: "{period}/supplier.csv", format: csv_utf8}
+target: {table: SUPPLIER}
+load: {type: full_snapshot}
+columns:
+  - {name: s_suppkey, type: integer}
+  - {name: s_name, type: string}
+  - {name: s_address, type: string}
+  - {name: s_nationkey, type: integer}
+  - {name: s_phone, type: string}
+  - {name: s_acctbal, type: "decimal(15,2)"}
+  - {name: s_comment, type: string, nullable: true}
+primary_key: [s_suppkey]
+vault:
+  hubs:
+    supplier: [s_suppkey]
+    nation: [s_nationkey]
+  links:
+    supplier_nation: {hubs: [supplier, nation]}
+  satellites:
+    supplier: {hub: supplier}
+checks:
+  - {name: nation_exists, foreign_key: [s_nationkey], references: nation}

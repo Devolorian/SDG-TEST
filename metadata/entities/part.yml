@@ -1,0 +1,22 @@
+entity: part
+description: Parts catalogue with retail prices
+pipeline: sdg_monthly_load
+source: {system: TPCH, path: "{period}/part.csv", format: csv_utf8}
+target: {table: PART}
+load: {type: full_snapshot}
+columns:
+  - {name: p_partkey, type: integer}
+  - {name: p_name, type: string}
+  - {name: p_mfgr, type: string}
+  - {name: p_brand, type: string}
+  - {name: p_type, type: string}
+  - {name: p_size, type: integer}
+  - {name: p_container, type: string}
+  - {name: p_retailprice, type: "decimal(15,2)"}
+  - {name: p_comment, type: string, nullable: true}
+primary_key: [p_partkey]
+vault:
+  hubs:
+    part: [p_partkey]
+  satellites:
+    part: {hub: part}

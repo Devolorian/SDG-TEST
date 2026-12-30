@@ -1,0 +1,24 @@
+entity: partsupp
+description: Stock and supply cost of each part at each supplier
+pipeline: sdg_monthly_load
+source: {system: TPCH, path: "{period}/partsupp.csv", format: csv_utf8}
+target: {table: PARTSUPP}
+load: {type: full_snapshot}
+columns:
+  - {name: ps_partkey, type: integer}
+  - {name: ps_suppkey, type: integer}
+  - {name: ps_availqty, type: integer}
+  - {name: ps_supplycost, type: "decimal(15,2)"}
+  - {name: ps_comment, type: string, nullable: true}
+primary_key: [ps_partkey, ps_suppkey]
+vault:
+  hubs:
+    part: [ps_partkey]
+    supplier: [ps_suppkey]
+  links:
+    part_supplier: {hubs: [part, supplier]}
+  satellites:
+    part_supplier: {link: part_supplier}
+checks:
+  - {name: part_exists, foreign_key: [ps_partkey], references: part}
+  - {name: supplier_exists, foreign_key: [ps_suppkey], references: supplier}

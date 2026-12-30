@@ -1,0 +1,43 @@
+entity: lineitem
+description: Order lines; each delivery holds only the lines of its month's orders
+pipeline: sdg_monthly_load
+source: {system: TPCH, path: "{period}/lineitem.csv", format: csv_utf8}
+target: {table: LINEITEM}
+load: {type: incremental}
+columns:
+  - {name: l_orderkey, type: integer}
+  - {name: l_partkey, type: integer}
+  - {name: l_suppkey, type: integer}
+  - {name: l_linenumber, type: integer}
+  - {name: l_quantity, type: "decimal(15,2)"}
+  - {name: l_extendedprice, type: "decimal(15,2)"}
+  - {name: l_discount, type: "decimal(15,2)"}
+  - {name: l_tax, type: "decimal(15,2)"}
+  - {name: l_returnflag, type: string}
+  - {name: l_linestatus, type: string}
+  - {name: l_shipdate, type: date}
+  - {name: l_commitdate, type: date}
+  - {name: l_receiptdate, type: date}
+  - {name: l_shipinstruct, type: string}
+  - {name: l_shipmode, type: string}
+  - {name: l_comment, type: string, nullable: true}
+primary_key: [l_orderkey, l_linenumber]
+vault:
+  hubs:
+    order: [l_orderkey]
+    part: [l_partkey]
+    supplier: [l_suppkey]
+  links:
+    order_line:
+      hubs: [order, part, supplier]
+      # One January order repeats the same part and supplier on two lines,
+      # so the line number has to be part of the link key.
+      dependent_keys: {line_number: l_linenumber}
+  satellites:
+    order_line: {link: order_line}
+checks:
+  - {name: order_exists, foreign_key: [l_orderkey], references: orders}
+  - {name: part_supplier_exists, foreign_key: [l_partkey, l_suppkey], references: partsupp}
+  - name: received_after_shipped
+    expression: l_receiptdate >= l_shipdate
+    severity: warn               # 12 January lines break this rule: keep them and report them

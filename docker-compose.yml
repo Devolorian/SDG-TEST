@@ -1,0 +1,79 @@
+# Local Airflow for the demo. Start with bash scripts/prepare.sh, then: docker compose up -d --build
+name: sdg-assessment
+
+x-airflow: &airflow
+  image: sdg-airflow:3.4.1
+  build: ./docker
+  user: "${AIRFLOW_UID:-50000}:0"
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__PARALLELISM: 8
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__CORE__DAGS_FOLDER: /opt/sdg/generated/dags
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    # No login page: the port is open to this computer only.
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:?run bash scripts/prepare.sh first}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:?run bash scripts/prepare.sh first}
+    AIRFLOW__API__SECRET_KEY: ${AIRFLOW_JWT_SECRET}
+    AIRFLOW__API__WORKERS: 1
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:airflow@postgres/airflow
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    AIRFLOW__COSMOS__ENABLE_TELEMETRY: "false"
+    DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+    # Snowflake sign-in: dbt reads these variables, Airflow uses the connection built from them.
+    SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT:?run bash scripts/prepare.sh first}
+    SNOWFLAKE_USER: ${SNOWFLAKE_USER:?run bash scripts/prepare.sh first}
+    SNOWFLAKE_PRIVATE_KEY_PATH: /opt/airflow/secrets/rsa_key.p8
+    AIRFLOW_CONN_SNOWFLAKE_SDG: >-
+      {"conn_type": "snowflake", "login": "${SNOWFLAKE_USER}",
+       "extra": {"account": "${SNOWFLAKE_ACCOUNT}", "private_key_file": "/opt/airflow/secrets/rsa_key.p8"}}
+  volumes:
+    - .:/opt/sdg
+    - ./landing:/opt/airflow/landing
+    - ./secrets:/opt/airflow/secrets:ro
+    - airflow-logs:/opt/airflow/logs
+  restart: unless-stopped
+  depends_on: &after-init
+    airflow-init: {condition: service_completed_successfully}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment: {POSTGRES_USER: airflow, POSTGRES_PASSWORD: airflow, POSTGRES_DB: airflow}
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    healthcheck: {test: [CMD, pg_isready, -U, airflow], interval: 5s, retries: 10}
+    restart: unless-stopped
+
+  airflow-init:
+    <<: *airflow
+    command: [bash, /opt/sdg/docker/init.sh]
+    restart: "no"
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  airflow-apiserver:
+    <<: *airflow
+    command: api-server
+    ports: ["127.0.0.1:${AIRFLOW_PORT:-8080}:8080"]
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://localhost:8080/api/v2/monitor/health]
+      interval: 10s
+      retries: 12
+      start_period: 30s
+
+  airflow-scheduler:
+    <<: *airflow
+    command: scheduler
+    depends_on:
+      <<: *after-init
+      airflow-apiserver: {condition: service_healthy}
+
+  airflow-dag-processor:
+    <<: *airflow
+    command: dag-processor
+
+volumes:
+  postgres-data:
+  airflow-logs:

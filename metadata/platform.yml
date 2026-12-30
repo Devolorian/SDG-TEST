@@ -1,0 +1,31 @@
+# Names of platform objects. Nothing in the code or templates repeats them.
+# "dev" matches the objects created by snowflake_mcp_setup.sql.
+environments:
+  dev:
+    database: SDG_DEV
+    connection_id: snowflake_sdg
+    load: {role: SDG_MCP_ROLE, warehouse: SDG_MCP_WH}
+    transform: {role: SDG_MCP_ROLE, warehouse: SDG_MCP_WH}
+  prod:
+    database: SDG_PROD
+    connection_id: snowflake_sdg
+    load: {role: SDG_LOADER, warehouse: SDG_LOAD_WH}
+    transform: {role: SDG_TRANSFORMER, warehouse: SDG_TRANSFORM_WH}
+
+schemas:
+  raw: RAW
+  staging: STAGING
+  raw_vault: RAW_VAULT
+  control: CONTROL
+
+landing:
+  mode: local                    # local: PUT to an internal stage | external_stage: files are already in cloud storage
+  root: /opt/airflow/landing     # for external_stage use a URL, e.g. s3://bucket/landing
+  stage: LANDING
+
+formats:
+  csv_utf8:
+    type: csv
+    delimiter: ","
+    quote: '"'
+    encoding: UTF8
