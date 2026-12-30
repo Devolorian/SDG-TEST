@@ -63,7 +63,7 @@ jobs:
           if-no-files-found: error
 
   both-loads:
-    name: Both monthly loads on the Snowflake emulator
+    name: Both monthly loads and broken data on the Snowflake emulator
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -73,7 +73,7 @@ jobs:
         with: {persist-credentials: false}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.12"}
-      - run: pip install -e . "fakesnow[server]==0.15.1"
+      - run: pip install -e ".[emulator]" "fakesnow[server]==0.15.1"
       - name: Install dbt in the versions the Airflow image uses
         run: |
           mapfile -t pins < <(grep -oE 'dbt-(core|snowflake)==[0-9.]+' docker/Dockerfile)
@@ -85,5 +85,11 @@ jobs:
         run: |
           python tests/make_sample_data.py "$RUNNER_TEMP/landing"  # SDG's files are not in this public repository
           python tests/emulator_run.py "$RUNNER_TEMP/landing" "$RUNNER_TEMP/dbt/bin/dbt"
+      - name: Broken files, failed runs and repeated runs
+        run: |
+          pytest tests/test_broken_data.py -n 4 -rs | tee "$RUNNER_TEMP/broken.log"
+          # Without dbt or its packages some tests skip themselves. Here that means the set-up above is wrong.
+          if grep -q SKIPPED "$RUNNER_TEMP/broken.log"; then echo "::error::Some tests were skipped"; exit 1; fi
+        env: {DBT_EXECUTABLE: "${{ runner.temp }}/dbt/bin/dbt"}
       - name: The deployment script works
         run: fakesnow -d "$RUNNER_TEMP" ci/deploy_snowflake.py dev --dry-sign-in
