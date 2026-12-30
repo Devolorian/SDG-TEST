@@ -7,7 +7,7 @@ airflow db migrate
 cd "$SDG_PROJECT_HOME/dbt"
 # Download packages only when packages.yml has changed, so later starts work offline.
 stamp=dbt_packages/.packages.yml
-if ! cmp -s packages.yml "$stamp"; then
+if [ ! -f package-lock.yml ] || ! cmp -s packages.yml "$stamp"; then
   "$DBT_EXECUTABLE" deps
   cp packages.yml "$stamp"
 fi
