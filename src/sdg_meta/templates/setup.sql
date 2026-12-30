@@ -8,6 +8,7 @@ COMMENT ON SCHEMA [[ db ]].[[ schema ]] IS [[ ("Source files of " ~ system ~ " a
   ("staging", "Typed values and Data Vault hashes of the period being loaded"),
   ("raw_vault", "Data Vault 2.0: hubs, links and satellites with full history"),
   ("business_vault", "Data Vault helpers and business rules built from the Raw Vault"),
+  ("personal", "Personal data of customers, kept apart so that access and erasure are handled separately"),
   ("mart", "Dimensional model for analytics"),
   ("control", "Pipeline runs, load log and check results"),
 ) -%]

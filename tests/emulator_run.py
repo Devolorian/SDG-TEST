@@ -32,7 +32,7 @@ from sdg_meta.runtime import check_source_file, unpack_archive  # noqa: E402
 
 PIPELINE = "sdg_monthly_load"
 EXPECTED = {  # after 202512, after 202601 (control numbers)
-    "SAT_CUSTOMER": (20, 25), "SAT_SUPPLIER": (15, 18), "SAT_PART": (40, 46), "SAT_PART_SUPPLIER": (120, 135),
+    "SAT_CUSTOMER": (20, 25), "SAT_CUSTOMER_PERSONAL": (20, 25), "SAT_SUPPLIER": (15, 18), "SAT_PART": (40, 46), "SAT_PART_SUPPLIER": (120, 135),
     "SAT_REGION": (4, 4), "SAT_NATION": (10, 11), "SAT_ORDER": (100, 210), "SAT_ORDER_LINE": (500, 1050),
     "REF_SOURCE": (1, 1), "HUB_CUSTOMER": (20, 22), "HUB_SUPPLIER": (15, 16), "HUB_PART": (40, 43), "HUB_ORDER": (100, 210),
     "HUB_NATION": (10, 11), "HUB_REGION": (4, 4),
@@ -40,10 +40,16 @@ EXPECTED = {  # after 202512, after 202601 (control numbers)
     "LINK_CUSTOMER_NATION": (20, 22), "LINK_SUPPLIER_NATION": (15, 16), "LINK_NATION_REGION": (10, 11),
     "AS_OF_MONTH": (1, 2), "PIT_CUSTOMER": (20, 42), "PIT_SUPPLIER": (15, 31), "PIT_PART": (40, 83),
     "PIT_PART_SUPPLIER": (120, 252), "BSAT_ORDER_LINE": (500, 1050), "NATION_CURRENT": (10, 11),
-    "DIM_CUSTOMER": (20, 25), "DIM_SUPPLIER": (15, 18), "DIM_PART": (40, 46), "DIM_DATE": (730, 730),
+    "DIM_CUSTOMER": (20, 25), "DIM_CUSTOMER_PERSONAL": (20, 25), "DIM_SUPPLIER": (15, 18), "DIM_PART": (40, 46), "DIM_DATE": (730, 730),
     "FACT_SALES": (500, 1050), "FACT_INVENTORY": (120, 252),
 }
 SCHEMAS = {"REF": "RAW_VAULT", "HUB": "RAW_VAULT", "LINK": "RAW_VAULT", "SAT": "RAW_VAULT", "DIM": "MART", "FACT": "MART"}  # others: BUSINESS_VAULT
+
+
+def schema_of(table: str) -> str:
+    return "PERSONAL_DATA" if table.endswith("_PERSONAL") else SCHEMAS.get(table.split("_")[0], "BUSINESS_VAULT")
+
+
 MART_TOTALS = {  # compared with source_totals()
     "net sales": "SELECT SUM(NET_AMOUNT) FROM SDG_DEV.MART.FACT_SALES",
     "sales with tax": "SELECT SUM(TOTAL_AMOUNT) FROM SDG_DEV.MART.FACT_SALES",
@@ -57,6 +63,7 @@ MART_TOTALS = {  # compared with source_totals()
 
 AUDIT = {  # rows of 202601 by (added by, last changed by): only versions that got an end date in January were changed
     "DIM_CUSTOMER": {("run_1", "run_1"): 17, ("run_1", "run_2"): 3, ("run_2", "run_2"): 5},
+    "DIM_CUSTOMER_PERSONAL": {("run_1", "run_1"): 17, ("run_1", "run_2"): 3, ("run_2", "run_2"): 5},
     "DIM_SUPPLIER": {("run_1", "run_1"): 13, ("run_1", "run_2"): 2, ("run_2", "run_2"): 3},
     "DIM_PART": {("run_1", "run_1"): 37, ("run_1", "run_2"): 3, ("run_2", "run_2"): 6},
     "DIM_DATE": {("run_1", "run_1"): 730},
@@ -165,10 +172,10 @@ def main(landing: Path, dbt: str) -> int:
             if any("UPPER(" in f.read_text() for f in (work / "target/run").rglob("stg_*.sql")):
                 raise RuntimeError("hashes ignore letter case: hash_content_casing is not applied")
             run_sql("close_run.sql", period, run_id)
-            return {t: cur.execute(f"SELECT COUNT(*) FROM SDG_DEV.{SCHEMAS.get(t.split('_')[0], 'BUSINESS_VAULT')}.{t}").fetchone()[0] for t in EXPECTED}
+            return {t: cur.execute(f"SELECT COUNT(*) FROM SDG_DEV.{schema_of(t)}.{t}").fetchone()[0] for t in EXPECTED}
 
         def mart() -> dict[str, list[tuple]]:
-            return {t: sorted(cur.execute(f"SELECT * FROM SDG_DEV.MART.{t}").fetchall(), key=repr) for t in AUDIT}
+            return {t: sorted(cur.execute(f"SELECT * FROM SDG_DEV.{schema_of(t)}.{t}").fetchall(), key=repr) for t in AUDIT}
 
         failures, mart_before = 0, None
         for i, (period, column) in enumerate([("202512", 0), ("202601", 1), ("202601", 1)]):
@@ -187,7 +194,7 @@ def main(landing: Path, dbt: str) -> int:
                 for table, expected in AUDIT.items():
                     found = {(a, b): n for a, b, n in cur.execute(
                         f"SELECT IFF(CREATED_AT < UPDATED_AT OR RUN_ID = 'run_1', 'run_1', 'run_2'), RUN_ID, COUNT(*) "
-                        f"FROM SDG_DEV.MART.{table} GROUP BY 1, 2").fetchall()}
+                        f"FROM SDG_DEV.{schema_of(table)}.{table} GROUP BY 1, 2").fetchall()}
                     failures += found != expected
                     print(f"  {'ok  ' if found == expected else 'FAIL'} {table} rows by run added and run changed: {found}")
         same = mart() == mart_before
@@ -197,7 +204,7 @@ def main(landing: Path, dbt: str) -> int:
             "SELECT RUN_ID, ENTITY, CHECK_NAME, FAILED_ROWS FROM SDG_DEV.CONTROL.CHECK_RESULT WHERE FAILED_ROWS > 0 ORDER BY 1, 2").fetchall()
         print("Warnings:", warnings)
         bare = cur.execute("SELECT table_schema, table_name FROM SDG_DEV.INFORMATION_SCHEMA.TABLES WHERE table_schema IN "
-                           "('RAW_TPCH', 'STAGING', 'RAW_VAULT', 'BUSINESS_VAULT', 'MART', 'CONTROL') AND COALESCE(comment, '') = ''").fetchall()
+                           "('RAW_TPCH', 'STAGING', 'RAW_VAULT', 'BUSINESS_VAULT', 'PERSONAL_DATA', 'MART', 'CONTROL') AND COALESCE(comment, '') = ''").fetchall()
         failures += len(bare)
         print("Without a comment:", bare)
         print("Versions valid from:", cur.execute(

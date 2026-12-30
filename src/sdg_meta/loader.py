@@ -197,6 +197,10 @@ def _entity_problems(doc: Document, docs: dict[str, Document], pipelines: dict, 
             say(at + [kind], f"{kind} '{spec[kind]}' is not in this file's 'vault.{kind}s'.{_hint(spec[kind], pool)}")
             continue
         known(at + ["columns"], spec.get("columns", []))
+        for i, col in enumerate(spec.get("columns", [])):
+            if col in columns and bool(columns[col].get("personal")) != bool(spec.get("personal")):
+                say(at + ["columns", i], f"column '{col}' is personal and needs a satellite with 'personal: true'" if columns[col].get("personal")
+                    else f"column '{col}' is not marked 'personal: true', but this satellite is only for personal data")
         if not satellite_columns(e, spec):
             say(at, "no columns are left for the satellite after removing the parent's key")
 
@@ -205,6 +209,14 @@ def _entity_problems(doc: Document, docs: dict[str, Document], pipelines: dict, 
     for at, name in vault_keys:
         if name == "source_key":
             say(at, "'source_key' is reserved for the key of the source system; use another name")
+
+    keys = {c for cols in hubs.values() for c in cols} | {c for spec in links.values() for c in spec.get("dependent_keys", {}).values()} | set(e["primary_key"])
+    protected = {c for spec in sats.values() if spec.get("personal") for c in spec.get("columns") or columns}
+    for i, col in enumerate(e["columns"]):
+        if col.get("personal") and col["name"] in keys:
+            say(["columns", i, "personal"], f"key column '{col['name']}' cannot be personal: keys are copied to hubs and links and cannot be erased there")
+        elif col.get("personal") and col["name"] not in protected:
+            say(["columns", i, "personal"], f"column '{col['name']}' is personal, but no satellite with 'personal: true' holds it")
 
     generated = {"source_key", "record_source", "load_datetime", "effective_from"} | {f"hk_{h}" for h in hubs}
     generated |= {f"lk_{k}" for k in links} | {f"hd_{s}" for s in sats}
@@ -319,7 +331,8 @@ def satellite_columns(entity: dict, spec: dict) -> list[str]:
         keys = {c for h in link["hubs"] for c in vault["hubs"].get(h, [])} | set(link.get("dependent_keys", {}).values())
     # Other hubs' keys stay in the payload, so the satellite dates each change of
     # a relationship (for example, a customer moving to another country).
-    return [c["name"] for c in entity["columns"] if c["name"] not in keys]
+    personal = spec.get("personal", False)
+    return [c["name"] for c in entity["columns"] if c["name"] not in keys and c.get("personal", False) == personal]
 
 
 def dependencies(entity: dict) -> list[str]:

@@ -1,5 +1,6 @@
 -- One row per version of a customer (SCD2). A version is valid from the first day of the month that delivered it.
 -- Country and region show their latest names; the customer's own move to another country is a new version.
+-- Name, address, phone and comment are personal data: see DIM_CUSTOMER_PERSONAL.
 {{ config(materialized='table', schema='MART', tags=['sdg_monthly_load', 'mart']) }}
 
 {% call with_audit_columns(['CUSTOMER_SK']) %}
@@ -12,12 +13,8 @@ WITH versions AS (
 SELECT
   {{ version_key('h.CUSTOMER_KEY', 'v.EFFECTIVE_FROM') }} AS CUSTOMER_SK,
   h.CUSTOMER_KEY,
-  v.C_NAME AS CUSTOMER_NAME,
-  v.C_ADDRESS AS ADDRESS,
-  v.C_PHONE AS PHONE,
   v.C_ACCTBAL AS ACCOUNT_BALANCE,
   v.C_MKTSEGMENT AS MARKET_SEGMENT,
-  v.C_COMMENT AS CUSTOMER_COMMENT,
   n.COUNTRY,
   n.REGION,
   v.EFFECTIVE_FROM AS VALID_FROM,

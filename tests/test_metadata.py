@@ -57,6 +57,10 @@ def test_committed_files_are_up_to_date():
     ("entities/customer.yml", "table: CUSTOMER", "table: NATION", "table 'TPCH.NATION' is already used by"),
     ("entities/customer.yml", "{name: c_nationkey, type: integer}", "{name: c_nationkey, type: string}", "would get a different hash"),
     ("entities/customer.yml", "{hub: customer}", "{hub: client}", "hub 'client' is not in this file's 'vault.hubs'"),
+    ("entities/customer.yml", "    customer_personal: {hub: customer, personal: true}\n", "", "column 'c_phone' is personal, but no satellite with 'personal: true' holds it"),
+    ("entities/customer.yml", "{hub: customer}", "{hub: customer, columns: [c_phone]}", "column 'c_phone' is personal and needs a satellite with 'personal: true'"),
+    ("entities/customer.yml", "personal: true}\nchecks", "personal: true, columns: [c_name, c_acctbal]}\nchecks", "column 'c_acctbal' is not marked 'personal: true'"),
+    ("entities/customer.yml", "{name: c_custkey, type: integer}", "{name: c_custkey, type: integer, personal: true}", "key column 'c_custkey' cannot be personal"),
     ("entities/nation.yml", "description:", "enabled: false\ndescription:", "entity 'nation' is disabled"),
     ("entities/region.yml", "vault:", "depends_on: [lineitem]\nvault:", "in a circle"),
     ("entities/orders.yml", "references: customer}", "references: customer, expression: 1=1}", "set either 'foreign_key'"),
@@ -117,7 +121,8 @@ def test_second_source_may_use_the_same_table_name(project):
     text = (project / "metadata/entities/customer.yml").read_text()
     crm = (text.replace("entity: customer", "entity: crm_customer").replace("system: TPCH", "system: CRM")
            .replace("pipeline: sdg_monthly_load", "pipeline: crm_load").replace("{period}/customer.csv", "crm/{period}/customer.csv")
-           .replace("    customer: {hub: customer}", "    customer_crm: {hub: customer}").split("checks:")[0])
+           .replace("    customer: {hub: customer}", "    customer_crm: {hub: customer}")
+           .replace("customer_personal:", "customer_crm_personal:").split("checks:")[0])
     (project / "metadata/entities/crm_customer.yml").write_text(crm)
     pipe = (project / f"metadata/pipelines/{PIPE}.yml").read_text()
     (project / "metadata/pipelines/crm_load.yml").write_text(pipe.replace(PIPE, "crm_load", 1).replace("{period}_sample", "{period}_crm"))
@@ -152,6 +157,22 @@ def test_metadata_changes_reach_every_layer(project):
     assert 'default_args={"retries": 5}' in files[DAG] and "gate_region >> load_customer" in files[DAG]
     assert "ADD COLUMN IF NOT EXISTS C_EMAIL" in files[f"generated/sql/{PIPE}/customer/load.sql"]
     assert '"C_EMAIL"' in files["dbt/models/generated/raw_vault/sat_customer.sql"]
+
+
+def test_personal_columns_stay_in_the_schema_for_personal_data(project):
+    edit(project, "entities/customer.yml", "{name: c_mktsegment, type: string}", "{name: c_mktsegment, type: string, personal: true}")
+    files = build(project)
+    vault = {Path(p).stem: text for p, text in files.items() if p.startswith("dbt/models/generated/raw_vault/") and p.endswith(".sql")}
+    assert [name for name, text in vault.items() if "C_MKTSEGMENT" in text] == ["sat_customer_personal"]
+    assert "schema='PERSONAL_DATA'" in vault["sat_customer_personal"] and "schema='RAW_VAULT'" in vault["sat_customer"]
+    assert "COMMENT ON COLUMN SDG_DEV.RAW_TPCH.CUSTOMER.C_MKTSEGMENT IS 'Personal data'" in files[f"generated/sql/{PIPE}/customer/load.sql"]
+
+
+def test_models_outside_that_schema_do_not_read_personal_data():
+    readable = [p for d in ("mart", "business_vault") for p in (ROOT / "dbt/models" / d).glob("*.sql")]
+    columns = [c["name"].upper() for c in load(ROOT).entities["customer"]["columns"] if c.get("personal")]
+    assert readable and columns
+    assert not [p.name for p in readable for word in ["customer_personal'", *columns] if word in p.read_text(encoding="utf-8")]
 
 
 def test_disabled_entity_disappears_and_old_files_are_removed(project):

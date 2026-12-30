@@ -26,6 +26,7 @@ schemas:
   staging: STAGING
   raw_vault: RAW_VAULT
   business_vault: BUSINESS_VAULT
+  personal: PERSONAL_DATA          # columns marked personal: true; grant this schema separately
   mart: MART
   control: CONTROL
 

@@ -4,8 +4,26 @@ version: 2
 models:
   - name: base_customer
     description: "Customers with their country, segment and account balance. Typed values of the period being loaded"
+    columns:
+      - name: C_NAME
+        description: "Personal data"
+      - name: C_ADDRESS
+        description: "Personal data"
+      - name: C_PHONE
+        description: "Personal data"
+      - name: C_COMMENT
+        description: "Personal data"
   - name: stg_customer
     description: "Customers with their country, segment and account balance. Period being loaded, with Data Vault hash keys and hash differences"
+    columns:
+      - name: C_NAME
+        description: "Personal data"
+      - name: C_ADDRESS
+        description: "Personal data"
+      - name: C_PHONE
+        description: "Personal data"
+      - name: C_COMMENT
+        description: "Personal data"
   - name: base_lineitem
     description: "Order lines; each delivery holds only the lines of its month\u0027s orders. Typed values of the period being loaded"
   - name: stg_lineitem

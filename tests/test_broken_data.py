@@ -14,6 +14,7 @@ fakesnow = pytest.importorskip("fakesnow")
 
 import snowflake.connector  # noqa: E402
 from broken_data import DEC, JAN, META, Files, Pipeline, Server, Stopped, dbt_executable, sample, typed_rows  # noqa: E402
+from sdg_meta.loader import satellite_columns  # noqa: E402
 
 pytestmark = pytest.mark.filterwarnings("ignore")
 
@@ -253,20 +254,24 @@ def vault(tmp_path):
 
 
 def vault_counts(pipeline):
-    tables = [t for (t,) in pipeline.query("SELECT TABLE_NAME FROM SDG_DEV.INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'RAW_VAULT'")]
-    return {t: pipeline.query(f"SELECT COUNT(*) FROM SDG_DEV.RAW_VAULT.{t}")[0][0] for t in tables}
+    tables = pipeline.query("SELECT TABLE_SCHEMA, TABLE_NAME FROM SDG_DEV.INFORMATION_SCHEMA.TABLES "
+                            "WHERE TABLE_SCHEMA = 'RAW_VAULT' OR TABLE_SCHEMA = 'PERSONAL_DATA' AND TABLE_NAME LIKE 'SAT%'")
+    return {t: pipeline.query(f"SELECT COUNT(*) FROM SDG_DEV.{s}.{t}")[0][0] for s, t in tables}
 
 
 def expected_satellites(*deliveries):
     """Versions per satellite: a row counts when it is new or differs from the key's previous version."""
     out = {}
     for name, entity in META.entities.items():
-        seen, versions = {}, 0
-        for files in deliveries:
-            rows = typed_rows(files, name)
-            versions += sum(seen.get(k) != v for k, v in rows.items())
-            seen |= rows
-        out[f"SAT_{next(iter(entity['vault']['satellites'])).upper()}"] = versions
+        names = [c["name"] for c in entity["columns"]]
+        for sat, spec in entity["vault"]["satellites"].items():
+            held = [names.index(c) for c in satellite_columns(entity, spec)]
+            seen, versions = {}, 0
+            for files in deliveries:
+                rows = {k: [v[i] for i in held] for k, v in typed_rows(files, name).items()}
+                versions += sum(seen.get(k) != v for k, v in rows.items())
+                seen |= rows
+            out[f"SAT_{sat.upper()}"] = versions
     return out
 
 
@@ -297,7 +302,7 @@ def test_transform_interrupted_halfway_then_repeated(vault):
     vault.deliver(jan)
 
     def dies_after_customer(period, run_id):
-        vault.server.dbt(period, run_id, "--select", "+hub_customer", "+sat_customer")
+        vault.server.dbt(period, run_id, "--select", "+hub_customer", "+sat_customer", "+sat_customer_personal")
         raise Stopped({"transform": "worker killed"})
 
     vault.dbt = dies_after_customer
@@ -355,3 +360,27 @@ def test_same_customer_number_in_a_second_source_does_not_double_sales(vault):
                 "SELECT MD5_BINARY('CRM' || CUSTOMER_KEY), 'CRM', CUSTOMER_KEY, LOAD_DATETIME, 'CRM.CUSTOMER' FROM SDG_DEV.RAW_VAULT.HUB_CUSTOMER")
     vault.server.dbt(DEC, "run_2", "--select", "fact_sales")
     assert vault.query("SELECT COUNT(*) FROM SDG_DEV.MART.FACT_SALES") == [(len(dec["lineitem"]) - 1,)]
+
+
+@needs_dbt
+def test_personal_data_of_one_customer_can_be_erased(vault):
+    """RAW and the personal satellite are the only tables to clean. The source stops sending the values, or they would come back."""
+    dec, jan = sample(DEC), sample(JAN)
+    key, name = dec.get("customer", 1, "c_custkey"), dec.get("customer", 1, "c_name")
+    row = next(i for i, r in enumerate(jan["customer"]) if r[0] == key)
+    for column in ("c_name", "c_address", "c_phone", "c_comment"):
+        jan.set("customer", row, column, "ERASED")
+    vault.deliver(dec)
+    vault.run(DEC)
+    sales = "SELECT COUNT(*), SUM(NET_AMOUNT) FROM SDG_DEV.MART.FACT_SALES WHERE ORDER_DATE < '2026-01-01'"
+    before = vault.query(sales)
+    vault.query(f"UPDATE SDG_DEV.RAW_TPCH.CUSTOMER SET C_NAME = NULL, C_ADDRESS = NULL, C_PHONE = NULL, C_COMMENT = NULL WHERE C_CUSTKEY = '{key}'")
+    vault.query("DELETE FROM SDG_DEV.PERSONAL_DATA.SAT_CUSTOMER_PERSONAL WHERE HK_CUSTOMER IN "
+                f"(SELECT HK_CUSTOMER FROM SDG_DEV.RAW_VAULT.HUB_CUSTOMER WHERE CUSTOMER_KEY = {key})")
+    vault.deliver(jan)
+    vault.run(JAN)
+    personal = f"SELECT CUSTOMER_NAME, PHONE FROM SDG_DEV.PERSONAL_DATA.DIM_CUSTOMER_PERSONAL WHERE CUSTOMER_KEY = {key}"
+    assert vault.query(personal) == [("ERASED", "ERASED")]
+    assert vault.query(f"SELECT COUNT(*) FROM SDG_DEV.RAW_TPCH.CUSTOMER WHERE C_NAME = '{name}'") == [(0,)]
+    assert vault.query(sales) == before
+    assert vault.query(f"SELECT MIN(VALID_FROM) = '2025-12-01' FROM SDG_DEV.MART.DIM_CUSTOMER WHERE CUSTOMER_KEY = {key}") == [(True,)]

@@ -1,0 +1,39 @@
+version: 2
+
+# dbt writes these descriptions to Snowflake as table and column comments (persist_docs).
+models:
+  - name: dim_customer_personal
+    description: "Personal data of customers with full history, one row per version. Join to DIM_CUSTOMER on CUSTOMER_KEY"
+    data_tests:
+      - {continuous_history: {arguments: {key: CUSTOMER_KEY}}}
+      - {dbt_utils.unique_combination_of_columns: {arguments: {combination_of_columns: [CUSTOMER_KEY, VALID_FROM]}}}
+    columns:
+      - name: CUSTOMER_KEY
+        description: Customer number in the source
+        data_tests: [not_null]
+      - name: CUSTOMER_NAME
+        description: "Personal data: name"
+      - name: ADDRESS
+        description: "Personal data: postal address"
+      - name: PHONE
+        description: "Personal data: phone number"
+      - name: CUSTOMER_COMMENT
+        description: "Personal data: free text from the source"
+      - name: VALID_FROM
+        description: First day of the month that delivered this version
+        data_tests: [not_null]
+      - name: VALID_TO
+        description: Last day this version is valid; 9999-12-31 for the current one
+        data_tests: [not_null]
+      - name: IS_CURRENT
+        description: True for the newest version
+        data_tests: [not_null]
+      - name: CREATED_AT
+        description: "When the row was first added to this table (UTC)"
+        data_tests: [not_null]
+      - name: UPDATED_AT
+        description: "When a value of the row last changed (UTC); a run that changes nothing leaves it as it was"
+        data_tests: [not_null]
+      - name: RUN_ID
+        description: "Run that added the row or last changed it, see CONTROL.PIPELINE_RUN"
+        data_tests: [not_null]

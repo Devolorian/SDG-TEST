@@ -8,6 +8,8 @@ CREATE SCHEMA IF NOT EXISTS SDG_DEV.RAW_VAULT;
 COMMENT ON SCHEMA SDG_DEV.RAW_VAULT IS 'Data Vault 2.0: hubs, links and satellites with full history';
 CREATE SCHEMA IF NOT EXISTS SDG_DEV.BUSINESS_VAULT;
 COMMENT ON SCHEMA SDG_DEV.BUSINESS_VAULT IS 'Data Vault helpers and business rules built from the Raw Vault';
+CREATE SCHEMA IF NOT EXISTS SDG_DEV.PERSONAL_DATA;
+COMMENT ON SCHEMA SDG_DEV.PERSONAL_DATA IS 'Personal data of customers, kept apart so that access and erasure are handled separately';
 CREATE SCHEMA IF NOT EXISTS SDG_DEV.MART;
 COMMENT ON SCHEMA SDG_DEV.MART IS 'Dimensional model for analytics';
 CREATE SCHEMA IF NOT EXISTS SDG_DEV.CONTROL;

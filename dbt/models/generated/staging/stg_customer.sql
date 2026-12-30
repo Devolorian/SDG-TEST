@@ -6,7 +6,8 @@
     "HK_CUSTOMER": ['SOURCE_KEY', 'CUSTOMER_KEY'],
     "HK_NATION": ['SOURCE_KEY', 'NATION_KEY'],
     "LK_CUSTOMER_NATION": ['SOURCE_KEY', 'CUSTOMER_KEY', 'NATION_KEY'],
-    "HD_CUSTOMER": {'is_hashdiff': True, 'columns': ['C_NAME', 'C_ADDRESS', 'C_NATIONKEY', 'C_PHONE', 'C_ACCTBAL', 'C_MKTSEGMENT', 'C_COMMENT']},
+    "HD_CUSTOMER": {'is_hashdiff': True, 'columns': ['C_NATIONKEY', 'C_ACCTBAL', 'C_MKTSEGMENT']},
+    "HD_CUSTOMER_PERSONAL": {'is_hashdiff': True, 'columns': ['C_NAME', 'C_ADDRESS', 'C_PHONE', 'C_COMMENT']},
 } -%}
 
 {{ automate_dv.stage(include_source_columns=true,

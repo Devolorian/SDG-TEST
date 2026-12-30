@@ -52,6 +52,17 @@ models:
     description: "Link between supplier, nation; one row per combination"
   - name: sat_customer
     description: "Satellite of hub_customer, one row per change. Customers with their country, segment and account balance"
+  - name: sat_customer_personal
+    description: "Satellite of hub_customer, one row per change. Personal data only, kept apart from the other columns"
+    columns:
+      - name: C_NAME
+        description: "Personal data"
+      - name: C_ADDRESS
+        description: "Personal data"
+      - name: C_PHONE
+        description: "Personal data"
+      - name: C_COMMENT
+        description: "Personal data"
   - name: sat_nation
     description: "Satellite of hub_nation, one row per change. Countries and the region each belongs to"
   - name: sat_order

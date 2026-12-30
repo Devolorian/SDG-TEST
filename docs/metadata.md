@@ -35,6 +35,7 @@ Metadata has 1 problem(s). Nothing was generated.
 | Add a table | Add one file in `metadata/entities/` |
 | Add a source system | Add it to `metadata/sources.yml` with a new three-letter key, then name it in `source.system` of its tables |
 | Add a column | Add a line under `columns`; it reaches RAW, staging and the satellite. Existing keys get one new satellite version, because the hash now covers one more column |
+| Mark a column as personal data | `personal: true` on the column; it moves to the satellite with `personal: true`, in the schema `PERSONAL_DATA` |
 | Pause a table | `enabled: false`. The mart reads all eight tables, so also disable the mart models that use it |
 | Add a data check | Add a line under `checks`, with `severity: error` or `warn` |
 | Schedule the DAG | `schedule` in the pipeline file |

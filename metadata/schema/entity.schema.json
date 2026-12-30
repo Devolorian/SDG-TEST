@@ -34,7 +34,8 @@
         "properties": {
           "name": {"$ref": "#/$defs/name"},
           "type": {"type": "string", "pattern": "^(string|integer|date|timestamp|boolean|decimal\\([0-9]{1,2},[0-9]{1,2}\\))$"},
-          "nullable": {"type": "boolean", "default": false}
+          "nullable": {"type": "boolean", "default": false},
+          "personal": {"type": "boolean", "default": false, "description": "Personal data: kept only in a satellite with personal: true"}
         }
       }
     },
@@ -61,7 +62,8 @@
             "properties": {
               "hub": {"$ref": "#/$defs/name"},
               "link": {"$ref": "#/$defs/name"},
-              "columns": {"$ref": "#/$defs/columnList", "description": "Default: every column outside the parent's key"}
+              "columns": {"$ref": "#/$defs/columnList", "description": "Default: every column outside the parent's key, personal ones only if personal: true"},
+              "personal": {"type": "boolean", "default": false, "description": "Holds the columns marked personal, in the schema for personal data"}
             }
           }
         }

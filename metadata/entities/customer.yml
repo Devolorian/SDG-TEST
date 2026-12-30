@@ -6,13 +6,13 @@ target: {table: CUSTOMER}
 load: {type: full_snapshot}
 columns:
   - {name: c_custkey, type: integer}
-  - {name: c_name, type: string}
-  - {name: c_address, type: string}
+  - {name: c_name, type: string, personal: true}
+  - {name: c_address, type: string, personal: true}
   - {name: c_nationkey, type: integer}
-  - {name: c_phone, type: string}
+  - {name: c_phone, type: string, personal: true}
   - {name: c_acctbal, type: "decimal(15,2)"}
   - {name: c_mktsegment, type: string}
-  - {name: c_comment, type: string, nullable: true}
+  - {name: c_comment, type: string, nullable: true, personal: true}  # free text can name a person
 primary_key: [c_custkey]
 vault:
   hubs:
@@ -22,5 +22,6 @@ vault:
     customer_nation: {hubs: [customer, nation]}
   satellites:
     customer: {hub: customer}
+    customer_personal: {hub: customer, personal: true}
 checks:
   - {name: nation_exists, foreign_key: [c_nationkey], references: nation}

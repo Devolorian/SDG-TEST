@@ -156,7 +156,8 @@ def _descriptions(entities: list[dict]) -> tuple[dict[str, str], dict[str, str]]
             vault[f"link_{link}"] = f"Link between {', '.join(p.replace('_', ' ') for p in parts)}; one row per combination"
         for sat, spec in e["vault"].get("satellites", {}).items():
             parent = f"hub_{spec['hub']}" if "hub" in spec else f"link_{spec['link']}"
-            vault[f"sat_{sat}"] = f"Satellite of {parent}, one row per change. {text}"
+            text_ = "Personal data only, kept apart from the other columns" if spec.get("personal") else text
+            vault[f"sat_{sat}"] = f"Satellite of {parent}, one row per change. {text_}"
     for hub, names in sources.items():
         vault[f"hub_{hub}"] = f"Hub with the unique business keys of {hub.replace('_', ' ')} in each source system, collected from: {', '.join(names)}"
     return staging, dict(sorted(vault.items()))
@@ -172,6 +173,21 @@ HUB_SOURCE_KEY = {
     "name": "SOURCE_KEY", "description": "Source system the key belongs to, see REF_SOURCE. Part of the hash key",
     "tests": "[not_null, {relationships: {arguments: {to: \"ref('ref_source')\", field: SOURCE_KEY}}}]",
 }
+
+
+def _personal(column: str) -> dict:
+    return {"name": column.upper(), "description": "Personal data", "tests": ""}
+
+
+def _personal_columns(entities: list[dict]) -> dict[str, list[dict]]:
+    """Model -> its columns with personal data. They get a comment, so the data can be found in every layer."""
+    out: dict[str, list[dict]] = {}
+    for e in entities:
+        columns = [_personal(c["name"]) for c in e["columns"] if c.get("personal")]
+        out[f"base_{e['entity']}"] = out[f"stg_{e['entity']}"] = columns
+        for sat, spec in e["vault"].get("satellites", {}).items():
+            out[f"sat_{sat}"] = [_personal(c) for c in satellite_columns(e, spec)] if spec.get("personal") else []
+    return out
 
 
 def _raw_schemas(platform: dict, entities: list[dict]) -> dict[str, str]:
@@ -264,16 +280,17 @@ def render(meta: Metadata, env_name: str) -> dict[str, str]:
         raw_schemas=_raw_schemas(platform, entities))
     staging, vault = _descriptions(entities)
     vault["ref_source"] = "Reference table of the source systems, one row per system, from metadata/sources.yml"
-    columns = {name: [HUB_SOURCE_KEY] for name in vault if name.startswith("hub_")} | {"ref_source": SOURCE_COLUMNS}
+    columns = {name: [HUB_SOURCE_KEY] for name in vault if name.startswith("hub_")} | {"ref_source": SOURCE_COLUMNS} | _personal_columns(entities)
     for folder, descriptions in (("staging", staging), ("raw_vault", vault)):
         put(f"dbt/models/generated/{folder}/_models.yml", "models.yml", "metadata/entities", descriptions=descriptions, columns=columns)
     put("dbt/models/generated/raw_vault/ref_source.sql", "ref_source.sql", "metadata/sources.yml", tags=_py([*sorted(entity_pipes), "ref"]), sources=[
         {"system": s, "raw_schema": platform["schemas"]["raw"].replace("{source}", s), **spec} for s, spec in sorted(meta.sources.items())])
+    personal_sats = {f"sat_{s}" for e in entities for s, spec in e["vault"].get("satellites", {}).items() if spec.get("personal")}
     for model, (macro, args, stages) in _vault_models(entities).items():
         owners = [s.removeprefix("stg_") for s in stages]
         pipes = sorted(p for p, names in entity_pipes.items() if names & set(owners))
         put(f"dbt/models/generated/raw_vault/{model}.sql", "vault.sql", ", ".join(f"metadata/entities/{o}.yml" for o in owners),
-            macro=macro, args={k: json.dumps(v) for k, v in args.items()}, tags=_py([*pipes, macro]))
+            schema=schemas["personal" if model in personal_sats else "raw_vault"], macro=macro, args={k: json.dumps(v) for k, v in args.items()}, tags=_py([*pipes, macro]))
     return files
 
 

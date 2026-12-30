@@ -8,7 +8,8 @@ The source is eight TPC-H style tables, delivered once a month as CSV files. Eac
 | `STAGING` | Types, business keys and hashes of the period being loaded (views) | Generated dbt models |
 | `RAW_VAULT` | Hubs, links and satellites: full history, no business rules, rows are only added | Generated dbt models with AutomateDV |
 | `BUSINESS_VAULT` | Point-in-time tables and calculated amounts | dbt models written by hand |
-| `MART` | Facts and dimensions | dbt models written by hand |
+| `PERSONAL_DATA` | Personal data of customers: its satellite and its dimension | The satellite generated, the dimension written by hand |
+| `MART` | Facts and dimensions, without personal data of customers | dbt models written by hand |
 | `CONTROL` | Runs, loaded files and check results | Generated SQL |
 
 The structure of the Raw Vault follows from the metadata, so it is generated. Business rules need a person's decision, so those models are written by hand.
@@ -32,7 +33,7 @@ flowchart LR
 - **Every hub has `SOURCE_KEY`** (`TPC` for this source), and all hub and link hashes include it. Customer 1 of two systems therefore stays two rows. The other side of this choice: a customer that really is the same in two systems also gets two rows, and joining them needs a same-as link with a matching rule, which is not built.
 - **Nation and region** could also be plain reference tables. They are hubs because both customer and supplier point to nation, and one template then covers every table.
 - **`LINK_ORDER_LINE`** connects order, part and supplier in one link. The line number is part of its key, because one January order repeats the same part and supplier on two lines.
-- **Satellites:** one per source table, on a hub or, for `lineitem` and `partsupp`, on a link.
+- **Satellites:** one per source table, on a hub or, for `lineitem` and `partsupp`, on a link. Customer has a second one for personal data, see below.
 - **No address hub.** An address is one free-text field without a business key, and nothing refers to it. Its history is already in the customer and supplier satellites. A hub would make sense if the source sent an address code, several addresses per customer, or orders with a delivery address.
 - **RAW is text, types come later.** The January files write `2091.2` where December has `2091.20`. Casting before hashing keeps these equal, so the second load finds the 11 real changes and no false ones.
 - **History starts on the first day of the period**, not on the day of the run (`EFFECTIVE_FROM`).
@@ -43,6 +44,16 @@ flowchart LR
 
 **Known limit:** a key that disappears from a full snapshot gives a warning in `CONTROL.CHECK_RESULT`, but the vault does not mark it as deleted.
 
+## Personal data
+
+`PERSONAL_DATA.SAT_CUSTOMER_PERSONAL` is a second satellite of `HUB_CUSTOMER`. It holds name, address, phone and the free-text comment, which can name a person. Country, market segment and account balance stay in `SAT_CUSTOMER`: they describe the account and the reports need them. Suppliers are companies, so their contact data is not split off. A personal satellite rather than a hub: a hub holds only keys, and these values change and must be erasable.
+
+- **Access:** the satellite and `DIM_CUSTOMER_PERSONAL` share one schema, so one grant decides who sees them. `MART` has no personal data of customers, and this needs no masking policy. `RAW_TPCH` and `STAGING` still carry the values, so only the pipeline's roles should read those two. A role with access to the whole database sees everything.
+- **Finding it:** these columns have the comment "Personal data" in every table that holds them.
+- **Adding a column:** set `personal: true` on it in the metadata. The build stops if no personal satellite holds it, if another satellite lists it, or if it is a key.
+
+To erase one customer, first have the source remove or blank the values, or the next full delivery brings them back. Then blank the four columns in `RAW_TPCH.CUSTOMER`, delete the customer's rows from `SAT_CUSTOMER_PERSONAL`, and run the next load, which rebuilds the dimension. Keys, account history and sales stay as they were. Also remove the delivered files from the landing folder and the stage. Snowflake keeps the old rows for the Time Travel period and seven days of Fail-safe after it.
+
 ## Business Vault and mart
 
 | Model | One row per |
@@ -51,6 +62,7 @@ flowchart LR
 | `BUSINESS_VAULT.BSAT_ORDER_LINE` | order line: discount, net, tax and total amounts, late and date anomaly flags |
 | `BUSINESS_VAULT.AS_OF_MONTH`, `NATION_CURRENT` | month since the first delivery; country with its region |
 | `MART.DIM_CUSTOMER`, `DIM_SUPPLIER`, `DIM_PART` | version (SCD2), with `VALID_FROM`, `VALID_TO` and `IS_CURRENT` |
+| `PERSONAL_DATA.DIM_CUSTOMER_PERSONAL` | version of a customer's personal data; joins to `DIM_CUSTOMER` on `CUSTOMER_KEY` |
 | `MART.DIM_DATE` | day |
 | `MART.FACT_SALES` | order line |
 | `MART.FACT_INVENTORY` | part, supplier and month. Do not add quantities up across months |

@@ -37,7 +37,7 @@ AWS was chosen because the Snowflake account already runs there, in eu-west-3 (P
 | Access and secrets | IAM and Secrets Manager | Sign-in to Snowflake with an IAM role, no stored password | Key files: acceptable only for the local demo |
 | Monitoring | CloudWatch and SNS | They take MWAA's logs and metrics and send alerts | A separate monitoring system: connect it if the customer already has one |
 
-The Enterprise edition is needed for column masking and for Time Travel of up to 90 days. If the security policy requires a private connection (AWS PrivateLink), Business Critical is needed. An Iceberg lakehouse has no use while only Snowflake reads these tables.
+The Enterprise edition is needed for Time Travel of up to 90 days. If the security policy requires a private connection (AWS PrivateLink), Business Critical is needed. An Iceberg lakehouse has no use while only Snowflake reads these tables.
 
 ## Data layers
 
@@ -48,6 +48,7 @@ The Enterprise edition is needed for column masking and for Time Travel of up to
 | `STAGING` | Snowflake | Types, business keys, hashes | dbt | Views of one period |
 | `RAW_VAULT` | Snowflake | Hubs, links, satellites: full history without business rules | dbt | Incremental tables, insert only |
 | `BUSINESS_VAULT` | Snowflake | Point-in-time tables and calculations that marts share | dbt | Tables that can be rebuilt |
+| `PERSONAL_DATA` | Snowflake | Personal data of customers, readable with a separate role | dbt | Satellite: insert only, except for erasure; its dimension can be rebuilt |
 | `MART` | Snowflake | Facts and dimensions for BI | dbt | Tables that can be rebuilt |
 | `CONTROL` | Snowflake | Log of runs, rows and checks | `SDG_LOADER` | Tables |
 
@@ -61,8 +62,8 @@ Databases separate environments, schemas separate layers, and warehouses separat
 | --- | --- | --- |
 | Database `SDG_PROD` | Production data | Rights, cloning and recovery apply to a whole environment at once |
 | Database `SDG_DEV` | Development and acceptance | The same schemas, so the same code runs in both |
-| Database `SDG_ADMIN` | Masking policies and other management objects | Dropping or cloning an environment does not touch them |
-| Schemas `RAW_TPCH`, `STAGING`, `RAW_VAULT`, `BUSINESS_VAULT`, `MART`, `CONTROL` | One per layer; in the raw layer, one per source | Rights are granted per schema, and equal table names from two sources do not clash |
+| Database `SDG_ADMIN` | Management objects shared by all environments | Dropping or cloning an environment does not touch them |
+| Schemas `RAW_TPCH`, `STAGING`, `RAW_VAULT`, `BUSINESS_VAULT`, `PERSONAL_DATA`, `MART`, `CONTROL` | One per layer; in the raw layer, one per source; one for personal data | Rights are granted per schema, and equal table names from two sources do not clash |
 | External stage `RAW_TPCH.LANDING` | Points to the S3 prefix of its environment | Reads files through a storage integration, with no AWS keys in SQL |
 | File format `RAW_TPCH.CSV_UTF8` | Rules for reading the CSV files | Built from the metadata, with the encoding set explicitly |
 
@@ -73,7 +74,7 @@ An account administrator creates the storage integration once. Its IAM role can 
 ```mermaid
 flowchart BT
   la[RAW_TPCH_RW, CONTROL_RW] --> loader[SDG_LOADER<br/>Airflow load]
-  ta[RAW_TPCH_R, VAULT_RW, MART_RW] --> tr[SDG_TRANSFORMER<br/>dbt]
+  ta[RAW_TPCH_R, VAULT_RW, PERSONAL_DATA_RW, MART_RW] --> tr[SDG_TRANSFORMER<br/>dbt]
   aa[MART_R] --> analyst[SDG_ANALYST<br/>BI and analysts]
   deploy[SDG_DEPLOY<br/>CI/CD: owns databases, schemas, stages]
   loader --> sys[SYSADMIN<br/>people only]
@@ -88,7 +89,7 @@ Access roles hold rights on objects, and the four working roles are granted acce
 
 - **Raw data access is per source.** The load gets `RAW_TPCH_RW` and dbt gets `RAW_TPCH_R`. A new source adds its own schema and pair of roles, and nothing changes for the others.
 - **Load and transformation are separate.** A mistake in a dbt model cannot change RAW, and the load cannot change the vault.
-- **Analysts see only `MART`.** Customer names, addresses and phone numbers are masked.
+- **Analysts see only `MART`.** Customer names, addresses, phone numbers and comments are in `PERSONAL_DATA`, not in `MART`. People who need them get the access role `PERSONAL_DATA_R` separately.
 - **Environments do not overlap.** `SDG_DEV` has its own roles with the suffix `_DEV` and its own service users.
 - **No program uses `ACCOUNTADMIN`.** It is for the first setup and belongs to at least two people with MFA.
 - **Programs have no passwords.** Airflow, dbt and CI/CD sign in as users with `TYPE = SERVICE`.

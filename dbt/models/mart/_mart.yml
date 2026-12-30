@@ -3,7 +3,7 @@ version: 2
 # dbt writes these descriptions to Snowflake as table and column comments (persist_docs).
 models:
   - name: dim_customer
-    description: "Customers with full history (SCD2), one row per version"
+    description: "Customers with full history (SCD2), one row per version, without personal data"
     data_tests:
       - {continuous_history: {arguments: {key: CUSTOMER_KEY}}}
     columns:
@@ -13,18 +13,10 @@ models:
       - name: CUSTOMER_KEY
         description: Customer number in the source
         data_tests: [not_null]
-      - name: CUSTOMER_NAME
-        description: Name
-      - name: ADDRESS
-        description: Postal address
-      - name: PHONE
-        description: Phone number
       - name: ACCOUNT_BALANCE
         description: Account balance in this version
       - name: MARKET_SEGMENT
         description: Market segment
-      - name: CUSTOMER_COMMENT
-        description: Free text from the source
       - name: COUNTRY
         description: "Country, latest name"
         data_tests: [not_null]

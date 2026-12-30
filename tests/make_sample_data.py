@@ -38,7 +38,7 @@ def tables(month: int) -> dict[str, list[dict]]:
         "nation": [{"n_nationkey": n, "n_name": NATIONS[n], "n_regionkey": n % 4, "n_comment": f"Made-up country {n}"} for n in range(nations)],
         "customer": [{
             "c_custkey": c, "c_name": f"Customer {c}", "c_address": f"{c} Test Street, Building {c % 3}", "c_nationkey": 10 if c > 20 else c % 10,
-            "c_phone": f"000-{c:04d}", "c_acctbal": money(Decimal(c * 100) + Decimal(c * 10 % 100) / 100, month),
+            "c_phone": f"{'999' if changed(c, 5, 10, 15) else '000'}-{c:04d}", "c_acctbal": money(Decimal(c * 100) + Decimal(c * 10 % 100) / 100, month),
             "c_mktsegment": "MOVED" if changed(c, 5, 10, 15) else "TEST", "c_comment": "Contains, a comma"} for c in range(1, customers + 1)],
         "supplier": [{
             "s_suppkey": s, "s_name": f"Supplier {s}", "s_address": f"{s} Test Road", "s_nationkey": s % 10, "s_phone": f"111-{s:04d}",

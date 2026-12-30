@@ -9,6 +9,9 @@ CREATE TABLE IF NOT EXISTS [[ table ]] (
 ALTER TABLE [[ table ]] ADD COLUMN IF NOT EXISTS [[ c.name | upper ]] VARCHAR;
 [% endfor %]
 COMMENT ON TABLE [[ table ]] IS [[ (e.description ~ ". Text values as delivered, one set of rows per period") | q ]];
+[% for c in e.columns if c.get("personal") -%]
+COMMENT ON COLUMN [[ table ]].[[ c.name | upper ]] IS 'Personal data';
+[% endfor %]
 -- Replacing the whole period makes a repeated run safe.
 BEGIN;
 DELETE FROM [[ table ]] WHERE _PERIOD = '[[ period ]]';

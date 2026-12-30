@@ -19,4 +19,4 @@ The period's rows in RAW are replaced in one transaction, and the vault only add
 
 ## Start again from December
 
-Drop the schemas `RAW_TPCH`, `STAGING`, `RAW_VAULT`, `BUSINESS_VAULT`, `MART` and `CONTROL`: the order guard stops an older period after a newer one.
+Drop the schemas `RAW_TPCH`, `STAGING`, `RAW_VAULT`, `BUSINESS_VAULT`, `PERSONAL_DATA`, `MART` and `CONTROL`: the order guard stops an older period after a newer one.

@@ -4,7 +4,7 @@
 {{ automate_dv.sat(
     src_pk="HK_CUSTOMER",
     src_hashdiff="HD_CUSTOMER",
-    src_payload=["C_NAME", "C_ADDRESS", "C_NATIONKEY", "C_PHONE", "C_ACCTBAL", "C_MKTSEGMENT", "C_COMMENT"],
+    src_payload=["C_NATIONKEY", "C_ACCTBAL", "C_MKTSEGMENT"],
     src_eff="EFFECTIVE_FROM",
     src_ldts="LOAD_DATETIME",
     src_source="RECORD_SOURCE",

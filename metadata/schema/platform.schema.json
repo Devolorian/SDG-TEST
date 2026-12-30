@@ -19,10 +19,10 @@
       }
     },
     "schemas": {
-      "type": "object", "additionalProperties": false, "required": ["raw", "staging", "raw_vault", "business_vault", "mart", "control"],
+      "type": "object", "additionalProperties": false, "required": ["raw", "staging", "raw_vault", "business_vault", "personal", "mart", "control"],
       "properties": {
         "raw": {"type": "string", "pattern": "^([A-Z][A-Z0-9_]*)?\\{source\\}[A-Z0-9_]*$", "description": "One schema per source system; must contain {source}"}, "staging": {"$ref": "#/$defs/object"},
-        "raw_vault": {"$ref": "#/$defs/object"}, "business_vault": {"$ref": "#/$defs/object"}, "mart": {"$ref": "#/$defs/object"}, "control": {"$ref": "#/$defs/object"}
+        "raw_vault": {"$ref": "#/$defs/object"}, "business_vault": {"$ref": "#/$defs/object"}, "personal": {"$ref": "#/$defs/object"}, "mart": {"$ref": "#/$defs/object"}, "control": {"$ref": "#/$defs/object"}
       }
     },
     "formats": {
