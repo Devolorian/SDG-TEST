@@ -1,5 +1,14 @@
 -- [[ banner ]]
--- An older period loaded after a newer one would corrupt the satellites' history.
-SELECT COALESCE(MAX(PERIOD), '') <= '[[ period ]]' AS PERIOD_IS_NOT_OLDER
-FROM [[ control ]].PIPELINE_RUN
-WHERE PIPELINE = '[[ pipeline.pipeline ]]' AND STATUS IN ('LOADED', 'SUCCESS')
+-- Allowed: the first load, the latest period again, or the month after it once it is finished.
+-- An older period would corrupt the satellites' history; a skipped or unfinished one would leave a gap in it.
+WITH latest AS (
+  SELECT PERIOD, STATUS
+  FROM [[ control ]].PIPELINE_RUN
+  WHERE PIPELINE = '[[ pipeline.pipeline ]]' AND STATUS IN ('LOADED', 'SUCCESS')
+  QUALIFY ROW_NUMBER() OVER (ORDER BY PERIOD DESC, STARTED_AT DESC) = 1
+)
+SELECT COUNT(*) = COUNT(IFF(
+  PERIOD = '[[ period ]]'
+  OR (STATUS = 'SUCCESS' AND TO_DATE(PERIOD || '01', 'YYYYMMDD') = ADD_MONTHS(TO_DATE('[[ period ]]' || '01', 'YYYYMMDD'), -1)),
+  1, NULL)) AS PERIOD_IS_REPEATED_OR_NEXT
+FROM latest

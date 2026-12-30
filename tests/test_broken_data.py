@@ -1,0 +1,343 @@
+"""What the pipeline does with damaged files, failed runs and repeated runs.
+
+    pytest tests/test_broken_data.py -n 4
+
+Needs `fakesnow[server]`. The tests at the end also need dbt (DBT_EXECUTABLE or on PATH) with the packages installed.
+Never touches a real Snowflake account.
+"""
+import shutil
+import warnings
+
+import pytest
+
+fakesnow = pytest.importorskip("fakesnow")
+
+import snowflake.connector  # noqa: E402
+from broken_data import DEC, JAN, META, Files, Pipeline, Server, Stopped, dbt_executable, sample, typed_rows  # noqa: E402
+
+pytestmark = pytest.mark.filterwarnings("ignore")
+
+
+@pytest.fixture
+def pipeline(tmp_path):
+    with fakesnow.patch(), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        yield Pipeline(snowflake.connector.connect(database="SDG_DEV", schema="PUBLIC").cursor(), tmp_path)
+
+
+def stopped(pipeline, files) -> dict[str, str]:
+    """Deliver the files, expect the run to stop, and return what stopped it."""
+    pipeline.deliver(files)
+    with pytest.raises(Stopped) as err:
+        pipeline.run(files.period)
+    assert "SUCCESS" not in pipeline.status(files.period)
+    return err.value.failures
+
+
+def raw_rows(pipeline, table, period):
+    return pipeline.query(f"SELECT COUNT(*) FROM SDG_DEV.RAW.{table} WHERE _PERIOD = '{period}'")[0][0]
+
+
+def replace_text(name, old, new):
+    def change(f: Files):
+        text = f.text(name)
+        assert old in text
+        f.raw[name] = text.replace(old, new).encode()
+    return change
+
+
+def cell(name, column, value, row=1):
+    return lambda f: f.set(name, row, column, value)
+
+
+def lines(name, edit):
+    """Edit the file as a list of text lines."""
+    def change(f: Files):
+        f.raw[name] = ("\n".join(edit(f.text(name).splitlines())) + "\n").encode()
+    return change
+
+
+# ---------------------------------------------------------------- 1. files that must be stopped
+
+@pytest.mark.parametrize("damage, step, reason", [
+    pytest.param(lambda f: f.raw.update(customer=None), "start.unpack_archive", "does not contain: customer.csv", id="file_missing_in_archive"),
+    pytest.param(lambda f: f.raw.update(customer=b""), "customer.check_file", "missing: c_custkey", id="empty_file"),
+    pytest.param(replace_text("customer", "c_phone", "c_telephone"), "customer.check_file", "missing: c_phone; not described: c_telephone", id="column_renamed"),
+    pytest.param(lambda f: [r.pop(4) for r in f["customer"]], "customer.check_file", "missing: c_phone", id="column_removed"),
+    pytest.param(lambda f: [r.append("x") for r in f["customer"]], "customer.check_file", "not described: x", id="column_added"),
+    pytest.param(lambda f: [r.insert(1, r.pop(2)) for r in f["customer"]], "customer.check_file", "order differs", id="columns_swapped"),
+    pytest.param(replace_text("customer", ",", ";"), "customer.check_file", "missing: c_custkey", id="other_delimiter"),
+    pytest.param(lambda f: f.raw.update(customer=f.text("customer").replace("1,", "1,\u00e2", 1).encode("cp1252")), "customer.check_file", "UnicodeDecodeError", id="not_utf8"),
+    pytest.param(lines("customer", lambda t: t[:1]), "customer.gate", "file_has_rows", id="header_only"),
+    pytest.param(lambda f: f["customer"].append(f["customer"][1]), "customer.gate", "primary_key_unique", id="row_repeated"),
+    pytest.param(lambda f: f["customer"].append([f["customer"][1][0] + ".0", *f["customer"][1][1:]]), "customer.gate", "primary_key_unique", id="same_key_written_differently"),
+    pytest.param(cell("customer", "c_custkey", ""), "customer.gate", "required_values", id="key_empty"),
+    pytest.param(cell("part", "p_retailprice", "  "), "part.gate", "required_values", id="price_blank"),
+    pytest.param(cell("part", "p_retailprice", "n/a"), "part.gate", "values_match_types", id="text_in_number"),
+    pytest.param(cell("part", "p_retailprice", "478,76"), "part.gate", "values_match_types", id="decimal_comma"),
+    pytest.param(cell("part", "p_retailprice", "478.765"), "part.gate", "values_match_types", id="too_many_decimals"),
+    pytest.param(cell("orders", "o_orderdate", "2026-02-30"), "orders.gate", "values_match_types", id="date_does_not_exist"),
+    pytest.param(cell("orders", "o_orderdate", "15/01/2026"), "orders.gate", "values_match_types", id="other_date_format"),
+    pytest.param(cell("customer", "c_nationkey", "999"), "customer.gate", "nation_exists", id="unknown_country"),
+    pytest.param(cell("orders", "o_custkey", "999"), "orders.gate", "customer_exists", id="unknown_customer"),
+    pytest.param(cell("lineitem", "l_suppkey", "999"), "lineitem.gate", "part_supplier_exists", id="unknown_supplier"),
+    pytest.param(lambda f: f["orders"].pop(), "lineitem.gate", "order_exists", id="orders_file_cut_short"),
+])
+def test_damaged_file_stops_the_run(pipeline, damage, step, reason):
+    files = sample(JAN)
+    damage(files)
+    failures = stopped(pipeline, files)
+    assert step in failures, failures
+    assert reason in failures[step]
+
+
+def test_quote_never_closed_stops_the_run(pipeline):
+    files = sample(JAN)
+    text = files.text("customer").splitlines()
+    first, rest = text[-1].split(",", 1)
+    files.raw["customer"] = "\n".join([*text[:-1], f'{first},"{rest}']).encode()
+    assert "not a valid CSV" in stopped(pipeline, files)["customer.check_file"]
+
+
+def test_archive_missing_or_cut_short(pipeline):
+    with pytest.raises(Stopped, match="not found"):
+        pipeline.run(JAN)
+    pipeline.deliver(sample(JAN))
+    archive = pipeline.landing / f"{JAN}_sample.zip"
+    archive.write_bytes(archive.read_bytes()[:-100])
+    with pytest.raises(Stopped, match="BadZipFile"):
+        pipeline.run(JAN)
+
+
+@pytest.mark.parametrize("damage", [
+    pytest.param(lambda t: [*t[:-1], t[-1] + ", second part"], id="unquoted_comma_adds_a_field"),
+    pytest.param(lambda t: [*t[:-1], t[-1].rsplit(",", 1)[0]], id="last_field_missing"),
+    pytest.param(lambda t: [*t[:2], "", *t[2:]], id="blank_line"),
+])
+def test_row_with_wrong_number_of_fields(pipeline, damage):
+    """Snowflake loads such rows without an error when COPY has a SELECT, and quietly loses the extra text."""
+    files = sample(JAN)
+    lines("region", damage)(files)
+    failures = stopped(pipeline, files)
+    assert "region.check_file" in failures and "line" in failures["region.check_file"], failures
+
+
+def test_archive_with_another_months_data(pipeline):
+    """December's files delivered under January's name: without a check the run succeeds and January is simply missing."""
+    pipeline.deliver(sample(DEC))
+    pipeline.run(DEC)
+    wrong = sample(DEC)
+    wrong.period = JAN
+    assert "order_date_in_period" in stopped(pipeline, wrong)["orders.gate"]
+
+
+def test_lineitem_file_cut_short(pipeline):
+    files = sample(JAN)
+    last_order = files["lineitem"][-1][0]
+    files.tables["lineitem"] = [r for r in files["lineitem"] if r[0] != last_order]
+    assert "order_has_lines" in stopped(pipeline, files)["lineitem.gate"]
+
+
+# ---------------------------------------------------------------- 2. unusual but correct files, and warnings
+
+def test_harmless_differences_are_accepted(pipeline):
+    files = sample(JAN)
+    files.set("region", 1, "r_comment", 'It\'s "quoted", with a comma\nand a second line, São Paulo')
+    comment = files.get("region", 1, "r_comment")
+    header, rest = files.text("region").split("\n", 1)
+    files.raw["region"] = f"\ufeff{header.upper()}\n{rest}".encode()
+    files.raw["nation"] = files.text("nation").replace("\n", "\r\n").encode()
+    files.set("part", 1, "p_retailprice", " 100.5000 ")
+    pipeline.deliver(files)
+    pipeline.run(JAN)
+    assert pipeline.query("SELECT R_COMMENT FROM SDG_DEV.RAW.REGION ORDER BY _ROW_NUMBER LIMIT 1")[0][0] == comment
+
+
+def test_warnings_are_recorded_and_do_not_stop_the_run(pipeline):
+    pipeline.deliver(sample(DEC))
+    pipeline.run(DEC)
+    files = sample(JAN)
+    before = sum(r[12] < r[10] for r in files["lineitem"][1:])
+    files.set("lineitem", 1, "l_shipdate", "2026-01-31")
+    files.set("lineitem", 1, "l_receiptdate", "2026-01-01")
+    unused = {r[0] for r in files["part"][1:]} - {r[1] for r in files["lineitem"][1:]}
+    for name in ("part", "partsupp"):  # a part nobody ordered disappears from the catalogue
+        files.tables[name] = [r for r in files[name] if r[0] != min(unused, default=None)]
+    gone = len(typed_rows(sample(DEC), "part").keys() - typed_rows(files, "part").keys())
+    pipeline.deliver(files)
+    pipeline.run(JAN)
+    found = pipeline.findings()
+    assert found["lineitem.received_after_shipped"] in (before, before + 1)
+    assert found.get("part.keys_missing_since_previous_period", 0) == gone
+    assert pipeline.status(JAN) == ["SUCCESS"]
+
+
+# ---------------------------------------------------------------- 3. failed, repeated and out-of-order runs
+
+def test_all_broken_tables_are_reported_in_one_run(pipeline):
+    files = sample(JAN)
+    files.set("part", 1, "p_retailprice", "n/a")
+    files.set("orders", 1, "o_clerk", "")
+    files["nation"][0][1] = "country"
+    assert stopped(pipeline, files).keys() == {"part.gate", "orders.gate", "nation.check_file"}
+
+
+def test_connection_lost_during_load_keeps_the_loaded_rows(pipeline):
+    """The period is replaced in one transaction: a crash after DELETE must not leave the table empty."""
+    files = sample(JAN)
+    pipeline.deliver(files)
+    pipeline.run(JAN)
+    pipeline.crash_in_load = "customer"
+    with pytest.raises(Stopped, match="customer.load"):
+        pipeline.run(JAN)
+    assert raw_rows(pipeline, "CUSTOMER", JAN) == len(files["customer"]) - 1
+    pipeline.crash_in_load = None
+    pipeline.run(JAN)
+    for name in files.tables:
+        assert raw_rows(pipeline, name.upper(), JAN) == len(files[name]) - 1
+    assert pipeline.status(JAN) == ["SUCCESS", "RUNNING", "SUCCESS"]
+
+
+def test_corrected_file_after_a_failed_run(pipeline):
+    files = sample(JAN)
+    files["customer"].append(files["customer"][1])
+    assert "customer.gate" in stopped(pipeline, files)
+    pipeline.deliver(sample(JAN))
+    pipeline.run(JAN)
+    assert raw_rows(pipeline, "CUSTOMER", JAN) == len(sample(JAN)["customer"]) - 1
+    assert pipeline.findings().keys() <= {"lineitem.received_after_shipped"}
+
+
+def test_older_period_after_a_newer_one_is_refused(pipeline):
+    for period in (DEC, JAN):
+        pipeline.deliver(sample(period))
+    pipeline.run(JAN)
+    with pytest.raises(Stopped, match="guard_period_order"):
+        pipeline.run(DEC)
+
+
+def test_month_cannot_be_skipped(pipeline):
+    pipeline.deliver(sample(DEC))
+    pipeline.run(DEC)
+    with pytest.raises(Stopped, match="guard_period_order"):
+        pipeline.run("202602")
+
+
+def test_next_month_waits_until_the_previous_one_is_finished(pipeline):
+    pipeline.deliver(sample(DEC))
+    pipeline.run(DEC, transform=False)  # data loaded, vault not built
+    pipeline.deliver(sample(JAN))
+    with pytest.raises(Stopped, match="guard_period_order"):
+        pipeline.run(JAN)
+    pipeline.run(DEC)
+    pipeline.run(JAN)
+
+
+# ---------------------------------------------------------------- 4. the Data Vault after a failure (needs dbt)
+
+needs_dbt = pytest.mark.skipif(not dbt_executable(), reason="dbt or its packages are not installed")
+
+
+@pytest.fixture
+def vault(tmp_path):
+    server = Server(tmp_path)
+    try:
+        landing = tmp_path / "landing"
+        landing.mkdir()
+        p = Pipeline(server.connect().cursor(), landing, server.dbt)
+        p.server = server
+        yield p
+    finally:
+        server.stop()
+        shutil.rmtree(server.project, ignore_errors=True)
+
+
+def vault_counts(pipeline):
+    tables = [t for (t,) in pipeline.query("SELECT TABLE_NAME FROM SDG_DEV.INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = 'RAW_VAULT'")]
+    return {t: pipeline.query(f"SELECT COUNT(*) FROM SDG_DEV.RAW_VAULT.{t}")[0][0] for t in tables}
+
+
+def expected_satellites(*deliveries):
+    """Versions per satellite: a row counts when it is new or differs from the key's previous version."""
+    out = {}
+    for name, entity in META.entities.items():
+        seen, versions = {}, 0
+        for files in deliveries:
+            rows = typed_rows(files, name)
+            versions += sum(seen.get(k) != v for k, v in rows.items())
+            seen |= rows
+        out[f"SAT_{next(iter(entity['vault']['satellites'])).upper()}"] = versions
+    return out
+
+
+def satellites(pipeline):
+    return {t: n for t, n in vault_counts(pipeline).items() if t.startswith("SAT_")}
+
+
+@needs_dbt
+def test_failed_checks_leave_the_vault_unchanged(vault):
+    dec, jan = sample(DEC), sample(JAN)
+    vault.deliver(dec)
+    vault.run(DEC)
+    before = vault_counts(vault)
+    broken = sample(JAN)
+    broken.set("customer", 1, "c_nationkey", "999")
+    assert "customer.gate" in stopped(vault, broken)
+    assert vault_counts(vault) == before
+    vault.deliver(jan)
+    vault.run(JAN)
+    assert satellites(vault) == expected_satellites(dec, jan)
+
+
+@needs_dbt
+def test_transform_interrupted_halfway_then_repeated(vault):
+    dec, jan = sample(DEC), sample(JAN)
+    vault.deliver(dec)
+    vault.run(DEC)
+    vault.deliver(jan)
+
+    def dies_after_customer(period):
+        vault.server.dbt(period, "--select", "+hub_customer", "+sat_customer")
+        raise Stopped({"transform": "worker killed"})
+
+    vault.dbt = dies_after_customer
+    with pytest.raises(Stopped, match="worker killed"):
+        vault.run(JAN)
+    assert vault.status(JAN) == ["LOADED"]
+    vault.dbt = vault.server.dbt
+    vault.run(JAN)
+    assert satellites(vault) == expected_satellites(dec, jan)
+
+
+@needs_dbt
+def test_wrong_line_price_stops_after_the_mart_and_is_repaired(vault):
+    """The checks on RAW cannot see it, but the lines no longer add up to the order's total."""
+    dec, wrong = sample(DEC), sample(DEC)
+    wrong.set("lineitem", 1, "l_extendedprice", "1.00")
+    assert "sales_match_order_totals" in stopped(vault, wrong)["transform"]
+    assert vault.status(DEC) == ["LOADED"]
+    vault.deliver(sample(JAN))
+    with pytest.raises(Stopped, match="guard_period_order"):
+        vault.run(JAN)
+    vault.deliver(dec)
+    vault.run(DEC)
+    assert satellites(vault) == expected_satellites(wrong, dec)
+    lines = vault.query("SELECT COUNT(*) FROM SDG_DEV.MART.FACT_SALES")
+    assert lines == [(len(dec["lineitem"]) - 1,)]
+
+
+@needs_dbt
+def test_wrong_value_loaded_then_corrected_file_for_the_same_month(vault):
+    """No check can see a wrong but well-formed value. The corrected file adds a version; the mart shows the corrected one."""
+    dec, jan, wrong = sample(DEC), sample(JAN), sample(JAN)
+    key = jan.get("customer", 1, "c_custkey")
+    wrong.set("customer", 1, "c_mktsegment", jan.get("customer", 1, "c_mktsegment").lower())
+    for files in (dec, wrong, jan):
+        vault.deliver(files)
+        vault.run(files.period)
+    assert satellites(vault) == expected_satellites(dec, wrong, jan)
+    current = vault.query(f"SELECT MARKET_SEGMENT FROM SDG_DEV.MART.DIM_CUSTOMER WHERE CUSTOMER_KEY = {key} AND IS_CURRENT")
+    assert current == [(jan.get("customer", 1, "c_mktsegment"),)]
+    overlaps = vault.query("SELECT COUNT(*) FROM (SELECT CUSTOMER_KEY FROM SDG_DEV.MART.DIM_CUSTOMER WHERE IS_CURRENT "
+                           "GROUP BY 1 HAVING COUNT(*) > 1)")
+    assert overlaps == [(0,)]

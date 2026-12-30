@@ -7,6 +7,7 @@ dependencies = ["jinja2>=3.1", "jsonschema>=4.20", "pyyaml>=6.0"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+emulator = ["pytest", "pytest-xdist", "fakesnow[server]"]  # tests/test_broken_data.py and tests/emulator_run.py
 
 [project.scripts]
 sdg-meta = "sdg_meta.cli:main"

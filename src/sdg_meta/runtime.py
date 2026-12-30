@@ -36,9 +36,10 @@ def unpack_archive(root: str, archive: str, files: list[str]) -> list[str]:
 
 
 def check_source_file(path: str, columns: list[str], delimiter: str, quotechar: str, encoding: str) -> None:
-    """Fail if the file is missing or its header is not exactly the described columns, in order.
+    """Fail if the file is missing, its header is not exactly the described columns in order, or a row has too many or too few fields.
 
-    The load maps columns by position, so a moved column would otherwise land in the wrong place.
+    The load maps columns by position, so a moved column would otherwise land in the wrong place. Snowflake does not report
+    a wrong number of fields when COPY has a SELECT: it drops the extra ones and fills the missing ones with NULL.
     """
     if "://" in path:
         from airflow.sdk import ObjectStoragePath
@@ -49,10 +50,11 @@ def check_source_file(path: str, columns: list[str], delimiter: str, quotechar: 
     if not source.exists():
         raise SourceFileError(f"Source file not found: {path}")
     with source.open("r", encoding=PYTHON_ENCODING[encoding], newline="") as fh:
-        header = next(csv.reader(fh, delimiter=delimiter, quotechar=quotechar), [])
-    found = [h.strip().lower() for h in header]
-    if found == columns:
-        return
+        reader = csv.reader(fh, delimiter=delimiter, quotechar=quotechar, strict=True)
+        found = [h.strip().lower() for h in next(reader, [])]
+        if found == columns:
+            _check_rows(path, reader, len(columns))
+            return
     details = []
     if missing := [c for c in columns if c not in found]:
         details.append(f"missing: {', '.join(missing)}")
@@ -61,3 +63,16 @@ def check_source_file(path: str, columns: list[str], delimiter: str, quotechar: 
     if not details:
         details.append(f"order differs: file has {', '.join(found)}")
     raise SourceFileError(f"Header of {path} does not match the metadata. " + "; ".join(details))
+
+
+def _check_rows(path: str, reader, width: int) -> None:
+    bad = []
+    try:
+        for row in reader:
+            if len(row) != width:
+                bad.append(f"line {reader.line_num} has {len(row)}")
+    except csv.Error as err:
+        raise SourceFileError(f"{path}, line {reader.line_num}: not a valid CSV file: {err}") from err
+    if bad:
+        shown = "; ".join(bad[:5]) + (f"; and {len(bad) - 5} more" if len(bad) > 5 else "")
+        raise SourceFileError(f"Rows of {path} do not have {width} fields: {shown}")

@@ -214,6 +214,8 @@ def _entity_problems(doc: Document, docs: dict[str, Document], pipelines: dict, 
                 say(at + ["expression"], "must be a single SQL condition without ';' or comments")
             if "references" in check:
                 say(at + ["references"], "'references' is only used with 'foreign_key'")
+            if "every_parent" in check:
+                say(at + ["every_parent"], "'every_parent' is only used with 'foreign_key'")
             continue
         known(at + ["foreign_key"], check["foreign_key"])
         if "references" not in check:

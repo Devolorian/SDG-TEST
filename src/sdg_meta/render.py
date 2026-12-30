@@ -68,7 +68,15 @@ def _checks(entity: dict, meta: Metadata) -> list[dict]:
             f"LEFT JOIN typed t ON {' AND '.join(f't.{k} = p.{k}' for k in keys)} WHERE t.{keys[0]} IS NULL")})
     for check in entity.get("checks", []):
         if "expression" in check:
-            sql = f"SELECT COUNT_IF(NOT ({check['expression']})) FROM typed"
+            sql = f"SELECT COUNT_IF(NOT ({check['expression'].replace('{period}', meta.period)})) FROM typed"
+        elif check.get("every_parent"):
+            parent = meta.entities[check["references"]]
+            ptypes = {c["name"]: c["type"] for c in parent["columns"]}
+            pairs = list(zip(check["foreign_key"], parent["primary_key"]))
+            pkeys = ", ".join(f"{snowflake.try_cast(up(p), ptypes[p])} AS {up(p)}" for _, p in pairs)
+            sql = (
+                f"SELECT COUNT(*) FROM (SELECT DISTINCT {pkeys} FROM {raw}.{parent['target']['table']} WHERE _PERIOD = '{meta.period}') p "
+                f"LEFT JOIN typed c ON {' AND '.join(f'c.{up(c)} = p.{up(p)}' for c, p in pairs)} WHERE c.{up(pairs[0][0])} IS NULL")
         else:
             parent = meta.entities[check["references"]]
             ptypes = {c["name"]: c["type"] for c in parent["columns"]}

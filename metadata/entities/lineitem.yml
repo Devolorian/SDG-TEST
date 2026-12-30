@@ -37,6 +37,7 @@ vault:
     order_line: {link: order_line}
 checks:
   - {name: order_exists, foreign_key: [l_orderkey], references: orders}
+  - {name: order_has_lines, foreign_key: [l_orderkey], references: orders, every_parent: true}  # finds a file that was cut short
   - {name: part_supplier_exists, foreign_key: [l_partkey, l_suppkey], references: partsupp}
   - name: received_after_shipped
     expression: l_receiptdate >= l_shipdate

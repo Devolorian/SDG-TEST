@@ -104,6 +104,34 @@ Port 8080 is taken: change `AIRFLOW_PORT` in `.env`. Airflow and dbt share one i
 - **Every table has a comment in Snowflake.** The text comes from `description` in the metadata. dbt writes it for its models (`persist_docs`), the generated SQL for RAW, CONTROL and the schemas.
 - **Snowflake details are in one place:** `snowflake.py` and the SQL templates. The metadata contains none, except for SQL conditions under `checks`.
 
+## Damaged data and failed runs
+
+`tests/test_broken_data.py` damages copies of the monthly files, or interrupts a run, and checks what the pipeline does. It uses a local Snowflake emulator and never a real account.
+
+```bash
+pip install -e ".[emulator]"
+pytest tests/test_broken_data.py -n 4
+```
+
+It reads `landing/YYYYMM_sample.zip` (or the folder in `SDG_SAMPLES`), and the made-up files of `tests/make_sample_data.py` when the archives are not there. The four tests of the vault and the mart also need dbt.
+
+| Case | What happens |
+| --- | --- |
+| Archive or file missing, archive damaged | Stops before anything is loaded |
+| Column renamed, missing, added or moved; other delimiter or encoding | `check_file` stops that table |
+| Row with too many or too few fields, blank line, quote never closed | `check_file` stops and names the line |
+| Repeated key, empty required value, bad number or date, unknown customer, country or part | `gate` stops; the vault keeps its previous state |
+| Another month's file under this month's name | `order_date_in_period` stops the run |
+| File cut short | `order_exists` or `order_has_lines` stops the run; a shorter master table gives a warning |
+| Receipt before shipment, key gone from a master table | Warning in `CHECK_RESULT`, the run continues |
+| Connection lost during a load | The period's previous rows stay; a repeated run gives no duplicates |
+| Line amounts that do not add up to the order's total | A dbt test stops the run after the mart; a corrected file repairs it |
+| Transform interrupted | A repeated run finishes it; the next month is refused until then |
+| Older month, or a month skipped | `guard_period_order` refuses it |
+| Corrected file for a month already loaded | The satellite keeps both versions; the mart shows the corrected one |
+
+Not detected: a wrong but well-formed value that no rule covers, such as a customer balance of 10 instead of 100.
+
 ## How it was tested
 
 - `pytest`: 19 kinds of metadata mistakes, new and disabled tables, environments, scheduling, file checks.

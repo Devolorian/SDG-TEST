@@ -60,6 +60,7 @@ def test_committed_files_are_up_to_date():
     ("entities/nation.yml", "description:", "enabled: false\ndescription:", "entity 'nation' is disabled"),
     ("entities/region.yml", "vault:", "depends_on: [lineitem]\nvault:", "in a circle"),
     ("entities/orders.yml", "references: customer}", "references: customer, expression: 1=1}", "set either 'foreign_key'"),
+    ("entities/orders.yml", "references: customer}", "references: customer}\n  - {name: x, expression: 1=1, every_parent: true}", "'every_parent' is only used with 'foreign_key'"),
     ("platform.yml", "raw: RAW", "raw: raw data", "platform.yml"),
 ])
 def test_bad_metadata_stops_the_build(project, capsys, file, old, new, expected):

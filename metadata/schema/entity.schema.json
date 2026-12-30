@@ -76,7 +76,8 @@
           "severity": {"enum": ["error", "warn"], "default": "error"},
           "foreign_key": {"$ref": "#/$defs/columnList"},
           "references": {"$ref": "#/$defs/name"},
-          "expression": {"type": "string", "minLength": 1, "description": "SQL condition over the typed columns that every row must meet"}
+          "expression": {"type": "string", "minLength": 1, "description": "SQL condition over the typed columns that every row must meet; {period} is the month being loaded, YYYYMM"},
+          "every_parent": {"type": "boolean", "description": "With foreign_key: turns the check around. Every parent row of this period must have a row here"}
         }
       }
     }

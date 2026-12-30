@@ -111,6 +111,10 @@
           "severity": "error"
         },
         {
+          "name": "order_has_lines",
+          "severity": "error"
+        },
+        {
           "name": "part_supplier_exists",
           "severity": "error"
         },
@@ -217,6 +221,10 @@
         },
         {
           "name": "customer_exists",
+          "severity": "error"
+        },
+        {
+          "name": "order_date_in_period",
           "severity": "error"
         }
       ],

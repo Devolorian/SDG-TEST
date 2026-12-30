@@ -25,3 +25,5 @@ vault:
     order: {hub: order}
 checks:
   - {name: customer_exists, foreign_key: [o_custkey], references: customer}
+  - name: order_date_in_period   # finds another month's file under this month's name
+    expression: DATE_TRUNC('MONTH', o_orderdate) = TO_DATE('{period}01', 'YYYYMMDD')
