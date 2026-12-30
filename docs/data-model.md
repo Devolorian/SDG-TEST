@@ -1,0 +1,58 @@
+# Data model
+
+The source is eight TPC-H style tables, delivered once a month as CSV files. Each layer has one job.
+
+| Schema | Holds | Built by |
+| --- | --- | --- |
+| `RAW_TPCH` | The files as delivered: every value as text, with period, file, row number and run | Generated SQL |
+| `STAGING` | Types, business keys and hashes of the period being loaded (views) | Generated dbt models |
+| `RAW_VAULT` | Hubs, links and satellites: full history, no business rules, rows are only added | Generated dbt models with AutomateDV |
+| `BUSINESS_VAULT` | Point-in-time tables and calculated amounts | dbt models written by hand |
+| `MART` | Facts and dimensions | dbt models written by hand |
+| `CONTROL` | Runs, loaded files and check results | Generated SQL |
+
+The structure of the Raw Vault follows from the metadata, so it is generated. Business rules need a person's decision, so those models are written by hand.
+
+## Raw Vault
+
+```mermaid
+flowchart LR
+  region((HUB_REGION)) --- nr[LINK_NATION_REGION] --- nation((HUB_NATION))
+  nation --- cn[LINK_CUSTOMER_NATION] --- customer((HUB_CUSTOMER))
+  nation --- sn[LINK_SUPPLIER_NATION] --- supplier((HUB_SUPPLIER))
+  customer --- oc[LINK_ORDER_CUSTOMER] --- order((HUB_ORDER))
+  order --- ol[LINK_ORDER_LINE]
+  supplier --- ol
+  part((HUB_PART)) --- ol
+  part --- ps[LINK_PART_SUPPLIER] --- supplier
+```
+
+- **Hubs** exist for the things that have their own key and that other tables refer to: customer, supplier, part, order, nation and region. `lineitem` and `partsupp` get none, because a line or a part and supplier pair means nothing without its parents.
+- **Nation and region** could also be plain reference tables. They are hubs because both customer and supplier point to nation, and one template then covers every table.
+- **`LINK_ORDER_LINE`** connects order, part and supplier in one link. The line number is part of its key, because one January order repeats the same part and supplier on two lines.
+- **Satellites:** one per source table, on a hub or, for `lineitem` and `partsupp`, on a link.
+- **No address hub.** An address is one free-text field without a business key, and nothing refers to it. Its history is already in the customer and supplier satellites. A hub would make sense if the source sent an address code, several addresses per customer, or orders with a delivery address.
+- **RAW is text, types come later.** The January files write `2091.2` where December has `2091.20`. Casting before hashing keeps these equal, so the second load finds the 11 real changes and no false ones.
+- **History starts on the first day of the period**, not on the day of the run (`EFFECTIVE_FROM`).
+- **Hubs collect keys from every table that has them.** `hub_nation` reads nation, customer and supplier, so no table has to be loaded first.
+- **Other tables' keys stay in the satellites.** `sat_customer` keeps `C_NATIONKEY`, which dates a customer's move to another country without an extra object.
+
+**Known limit:** a key that disappears from a full snapshot gives a warning in `CONTROL.CHECK_RESULT`, but the vault does not mark it as deleted.
+
+## Business Vault and mart
+
+| Model | One row per |
+| --- | --- |
+| `BUSINESS_VAULT.PIT_CUSTOMER`, `PIT_SUPPLIER`, `PIT_PART`, `PIT_PART_SUPPLIER` | key and month: which satellite row was in force |
+| `BUSINESS_VAULT.BSAT_ORDER_LINE` | order line: discount, net, tax and total amounts, late and date anomaly flags |
+| `BUSINESS_VAULT.AS_OF_MONTH`, `NATION_CURRENT` | month since the first delivery; country with its region |
+| `MART.DIM_CUSTOMER`, `DIM_SUPPLIER`, `DIM_PART` | version (SCD2), with `VALID_FROM`, `VALID_TO` and `IS_CURRENT` |
+| `MART.DIM_DATE` | day |
+| `MART.FACT_SALES` | order line |
+| `MART.FACT_INVENTORY` | part, supplier and month. Do not add quantities up across months |
+
+- **Facts point to the version in force in the month of the order or of the stock.** A December sale keeps the December price of the part after January changes it.
+- **Amounts are not rounded per line.** The source rounds once per order. Added up and then rounded, the lines give `o_totalprice` for all 210 orders; rounded per line, many orders would be off by a cent.
+- **These models are rebuilt on every run** from the vault, so a repeated run gives the same rows. With large data, the facts would become incremental.
+- **Every mart table has `CREATED_AT`, `UPDATED_AT` (UTC) and `RUN_ID`**, the run that added the row or last changed it (`CONTROL.PIPELINE_RUN`). The rebuild compares each row with the previous table and keeps the three values when nothing changed (`dbt/macros/with_audit_columns.sql`), so a repeated run leaves the mart identical. When a new version closes an old one, the old row gets a new `UPDATED_AT`. Dropping a mart table restarts these values. The vault has no `UPDATED_AT`, because its rows are only added: `LOAD_DATETIME` is enough there.
+- **An order dated before the first delivered month** has no version to point to. Its keys stay empty and the `not_null` tests stop the run.

@@ -31,7 +31,7 @@ from sdg_meta.loader import dependencies, load  # noqa: E402
 from sdg_meta.runtime import check_source_file, unpack_archive  # noqa: E402
 
 PIPELINE = "sdg_monthly_load"
-EXPECTED = {  # after 202512, after 202601 (plan, "Контрольные числа")
+EXPECTED = {  # after 202512, after 202601 (control numbers)
     "SAT_CUSTOMER": (20, 25), "SAT_SUPPLIER": (15, 18), "SAT_PART": (40, 46), "SAT_PART_SUPPLIER": (120, 135),
     "SAT_REGION": (4, 4), "SAT_NATION": (10, 11), "SAT_ORDER": (100, 210), "SAT_ORDER_LINE": (500, 1050),
     "HUB_CUSTOMER": (20, 22), "HUB_SUPPLIER": (15, 16), "HUB_PART": (40, 43), "HUB_ORDER": (100, 210),

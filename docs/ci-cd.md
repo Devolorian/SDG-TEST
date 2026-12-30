@@ -1,71 +1,71 @@
 # CI/CD
 
-Любое изменение, от YAML таблицы до версии Airflow, идёт одним путём: pull request с проверками, слияние в `main` и выкладка в dev, тег и выкладка в prod после подтверждения.
+Every change, from a table's YAML file to the Airflow version, takes the same path: a pull request with checks, a merge to `main` that deploys to dev, and a tag that deploys to prod after an approval.
 
-| Событие | Что происходит | Файл |
+| Event | What happens | File |
 | --- | --- | --- |
-| Pull request | Проверки без доступа к Snowflake и облаку | `.github/workflows/ci.yml` |
-| Слияние в `main` | Те же проверки, затем выкладка в dev | `.github/workflows/deploy.yml` |
-| Тег `v*` на коммите из `main` | Те же проверки, релиз GitHub с пакетами, затем prod после подтверждения | `.github/workflows/deploy.yml` |
+| Pull request | Checks without access to Snowflake or the cloud | `.github/workflows/ci.yml` |
+| Merge to `main` | The same checks, then deployment to dev | `.github/workflows/deploy.yml` |
+| Tag `v*` on a commit of `main` | The same checks, a GitHub release with the packages, then prod after an approval | `.github/workflows/deploy.yml` |
 
-## Что проверяется
+## What is checked
 
-| Проверка | Какую ошибку ловит |
+| Check | The mistake it finds |
 | --- | --- |
-| `sdg-meta validate` | Опечатка или неверная ссылка в YAML; сообщение называет файл и строку |
-| `sdg-meta check` | YAML изменён, а созданные SQL, модели и DAG не обновлены |
-| `pytest`, `actionlint` | Ошибка в генераторе или в самих конвейерах |
-| Сборка пакета для dev и prod | dbt не разбирает проект, или DAG не загружается в образе Airflow из `docker/` |
-| Загрузка DAG в Airflow 3.3.1 | DAG несовместим с версией Amazon MWAA |
-| Испорченные файлы и сбои запусков на эмуляторе | Плохой файл проходит в хранилище, или запуск после сбоя портит данные |
-| 202512, 202601 и повтор 202601 на эмуляторе Snowflake | Неверная история или дубли: сравнивается число строк в Raw Vault и суммы витрины |
+| `sdg-meta validate` | A typo or a wrong reference in the YAML; the message names the file and line |
+| `sdg-meta check` | The YAML changed, but the generated SQL, models and DAG were not updated |
+| `pytest`, `actionlint` | A mistake in the generator or in the workflows themselves |
+| Building the package for dev and prod | dbt cannot parse the project, or the DAG does not load in the Airflow image from `docker/` |
+| Loading the DAG in Airflow 3.3.1 | The DAG does not work with the Amazon MWAA version |
+| Damaged files and failed runs on the emulator | A bad file reaches the vault, or a run after a failure spoils the data |
+| 202512, 202601 and 202601 again on the Snowflake emulator | Wrong history or duplicates: Raw Vault row counts and mart totals are compared |
 
-Репозиторий публичный, поэтому файлов SDG в нём нет. `tests/make_sample_data.py` создаёт вымышленные данные с тем же числом строк и теми же ловушками, например `10.50` в декабре и `10.5` в январе.
+The repository is public, so SDG's files are not in it. `tests/make_sample_data.py` makes up data with the same number of rows and the same traps, such as `10.50` in December and `10.5` in January.
 
-Эмулятор не выполняет `COPY INTO` с `SELECT`, и тест заменяет эту команду на `INSERT`. Настоящая загрузка файла проверяется только запуском в dev.
+The emulator cannot run `COPY INTO` with a `SELECT`, so the test replaces that command with `INSERT`. Only a run in dev tests the real file load.
 
-## Что выкладывается
+## What is deployed
 
-Для каждого окружения собирается свой пакет `sdg-<окружение>-<версия>.tar.gz`: метаданные, созданные DAG и SQL, проект dbt с пакетами и `manifest.json`, код из `src`. Имена баз, ролей и warehouses берутся из `metadata/platform.yml`. В Git хранится только вариант для dev, вариант для prod создаётся из того же коммита.
+Each environment gets its own package, `sdg-<environment>-<version>.tar.gz`: the metadata, the generated DAG and SQL, the dbt project with its packages and `manifest.json`, and the code from `src`. Database, role and warehouse names come from `metadata/platform.yml`. Git holds only the dev variant; the prod variant is built from the same commit.
 
-Пакет собирается один раз за запуск. Выкладывается тот же файл, который прошёл проверки.
+The package is built once per workflow run. The file that passed the checks is the file that is deployed.
 
-| Компонент | Как попадает в окружение |
+| Component | How it reaches the environment |
 | --- | --- |
-| Схемы, stage, форматы файлов, журналы | `ci/deploy_snowflake.py` выполняет созданный `setup.sql`; повторный запуск безопасен |
-| Таблицы Data Vault и витрины | Их создаёт и расширяет dbt во время запуска DAG |
-| DAG, SQL, проект dbt | Пакетом; в AWS он копируется в S3 для MWAA |
-| Версии Airflow, Cosmos и dbt | `docker/Dockerfile`; в MWAA те же версии задают `requirements.txt` и `startup.sh` |
+| Schemas, stage, file formats, control tables | `ci/deploy_snowflake.py` runs the generated `setup.sql`; running it again is safe |
+| Data Vault and mart tables | dbt creates and extends them while the DAG runs |
+| DAG, SQL, dbt project | In the package; on AWS it is copied to S3 for MWAA |
+| Airflow, Cosmos and dbt versions | `docker/Dockerfile`; in MWAA, `requirements.txt` and `startup.sh` set the same versions |
 
-Порядок: сначала объекты Snowflake, затем пакет, пока DAG на паузе и нет активных запусков.
+The order is: Snowflake objects first, then the package, while the DAG is paused and no run is active.
 
-Шаг AWS здесь описан, но не написан, потому что облако в рамках задания не разворачивается. Его место отмечено в `deploy-environment.yml`. Локальный Airflow читает код прямо из папки проекта.
+The AWS step is described here but not written, because the assessment does not deploy a cloud environment. `deploy-environment.yml` marks its place. Local Airflow reads the code straight from the project folder.
 
-## Вход без паролей
+## Sign-in without passwords
 
-GitHub выдаёт заданию токен на несколько минут, а Snowflake проверяет, что он пришёл из этого репозитория и этого окружения. Поэтому в GitHub нет ключей, а задание dev не может войти в prod. Для AWS так же используется роль IAM. Проверки pull request токен получить не могут.
+GitHub gives a job a token that lasts a few minutes, and Snowflake checks that it comes from this repository and this environment. So GitHub stores no keys, and a dev job cannot sign in to prod. AWS uses an IAM role in the same way. Pull request checks cannot get a token.
 
-## Как включить выкладку
+## Turn deployment on
 
-Пока переменные ниже не заданы, шаги выкладки пропускаются, а проверки работают.
+Until the variables below are set, the deployment steps are skipped and the checks still run.
 
-1. В настройках репозитория GitHub создать окружения `dev` и `prod`. Для `prod` указать обязательного проверяющего (Required reviewers), иначе подтверждения не будет.
-2. Создать секрет `SNOWFLAKE_ACCOUNT` со значением `ORGANIZATION-ACCOUNT`. Это не пароль, но так адрес аккаунта скрыт в публичных журналах.
-3. Создать переменную `DEPLOY_DEV` со значением `true` и запустить Deploy. Первый вход не удастся, но в журнале появится строка `GitHub subject`.
-4. Подставить её в `ci/snowflake_ci_users.sql`, выполнить скрипт в Snowsight и перезапустить задание.
-5. Для prod: создать `SDG_PROD`, роли, warehouses и storage integration из `metadata/platform.yml` и указать там настоящий адрес S3. Роль загрузки должна владеть схемами: `setup.sql` создаёт их и добавляет описания. Затем выполнить вторую часть скрипта и задать `DEPLOY_PROD`.
-6. Защитить `main`: слияние только через pull request с пройденными проверками.
+1. In the GitHub repository settings, create the environments `dev` and `prod`. Add a required reviewer to `prod`; without one, nobody is asked for an approval.
+2. Create the secret `SNOWFLAKE_ACCOUNT` with the value `ORGANIZATION-ACCOUNT`. It is not a password, but as a secret it stays hidden in the public logs.
+3. Create the variable `DEPLOY_DEV` with the value `true` and run Deploy. The first sign-in fails, but the log then shows a line `GitHub subject`.
+4. Put that value in `ci/snowflake_ci_users.sql`, run the script in Snowsight and run the job again.
+5. For prod, create `SDG_PROD` and the roles, warehouses and storage integration named in `metadata/platform.yml`, and set the real S3 address there. The load role must own the schemas, because `setup.sql` creates them and adds their comments. Then run the second part of the script and set `DEPLOY_PROD`.
+6. Protect `main`: allow merges only through a pull request with passed checks.
 
-## Откат
+## Rollback
 
-Перезапустить задание prod из запуска предыдущего тега: GitHub позволяет это в течение 30 дней. Более старая версия выкладывается новым тегом на коммите с отменой изменений (`git revert`).
+Run the prod job of the previous tag's workflow run again. GitHub allows this for 30 days. To deploy an older version, put a new tag on a commit that undoes the changes (`git revert`).
 
-Откат возвращает код, но не данные. Повторный запуск периода не создаёт дублей. Если данные испорчены, их возвращают через Time Travel.
+A rollback restores the code, not the data. Running a period again creates no duplicates. Damaged data is restored with Time Travel.
 
-## Повторить проверки у себя
+## Run the checks yourself
 
 ```bash
 pip install -e ".[dev]"
 sdg-meta validate && sdg-meta check && pytest
-bash ci/build_package.sh dev /tmp/dist    # нужны Docker и Git
+bash ci/build_package.sh dev /tmp/dist    # needs Docker and Git
 ```

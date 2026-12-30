@@ -1,5 +1,5 @@
 # Names of platform objects. Nothing in the code or templates repeats them.
-# "dev" matches the objects created by snowflake_mcp_setup.sql.
+# "dev" matches the objects created by snowflake/setup.sql.
 environments:
   dev:
     database: SDG_DEV
