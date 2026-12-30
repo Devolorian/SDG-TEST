@@ -28,6 +28,8 @@ flowchart LR
 ```
 
 - **Hubs** exist for the things that have their own key and that other tables refer to: customer, supplier, part, order, nation and region. `lineitem` and `partsupp` get none, because a line or a part and supplier pair means nothing without its parents.
+- **`REF_SOURCE`** lists the source systems, one row each: three-letter key, name, description and raw schema. It is built from `metadata/sources.yml`.
+- **Every hub has `SOURCE_KEY`** (`TPC` for this source), and all hub and link hashes include it. Customer 1 of two systems therefore stays two rows. The other side of this choice: a customer that really is the same in two systems also gets two rows, and joining them needs a same-as link with a matching rule, which is not built.
 - **Nation and region** could also be plain reference tables. They are hubs because both customer and supplier point to nation, and one template then covers every table.
 - **`LINK_ORDER_LINE`** connects order, part and supplier in one link. The line number is part of its key, because one January order repeats the same part and supplier on two lines.
 - **Satellites:** one per source table, on a hub or, for `lineitem` and `partsupp`, on a link.
@@ -36,6 +38,8 @@ flowchart LR
 - **History starts on the first day of the period**, not on the day of the run (`EFFECTIVE_FROM`).
 - **Hubs collect keys from every table that has them.** `hub_nation` reads nation, customer and supplier, so no table has to be loaded first.
 - **Other tables' keys stay in the satellites.** `sat_customer` keeps `C_NATIONKEY`, which dates a customer's move to another country without an extra object.
+
+**Changing a source key** changes every hub and link hash, so it needs a full reload. A vault loaded before `SOURCE_KEY` existed must be dropped too; the `not_null` tests on the hubs stop the run otherwise.
 
 **Known limit:** a key that disappears from a full snapshot gives a warning in `CONTROL.CHECK_RESULT`, but the vault does not mark it as deleted.
 

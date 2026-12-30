@@ -3,9 +3,9 @@
 {{ config(materialized='view', schema='STAGING', tags=['sdg_monthly_load', 'nation']) }}
 
 {%- set hashed_columns = {
-    "HK_NATION": ['NATION_KEY'],
-    "HK_REGION": ['REGION_KEY'],
-    "LK_NATION_REGION": ['NATION_KEY', 'REGION_KEY'],
+    "HK_NATION": ['SOURCE_KEY', 'NATION_KEY'],
+    "HK_REGION": ['SOURCE_KEY', 'REGION_KEY'],
+    "LK_NATION_REGION": ['SOURCE_KEY', 'NATION_KEY', 'REGION_KEY'],
     "HD_NATION": {'is_hashdiff': True, 'columns': ['N_NAME', 'N_REGIONKEY', 'N_COMMENT']},
 } -%}
 

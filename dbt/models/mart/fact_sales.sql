@@ -37,7 +37,7 @@ JOIN {{ ref('sat_order_line') }} s
 JOIN {{ ref('hub_order') }} ho ON ho.HK_ORDER = b.HK_ORDER
 -- Left joins from here on: a missing key leaves an empty column that the tests report, instead of losing the line.
 LEFT JOIN orders o ON o.HK_ORDER = b.HK_ORDER
-LEFT JOIN {{ ref('hub_customer') }} hc ON hc.CUSTOMER_KEY = o.O_CUSTKEY
+LEFT JOIN {{ ref('hub_customer') }} hc ON hc.SOURCE_KEY = ho.SOURCE_KEY AND hc.CUSTOMER_KEY = o.O_CUSTKEY
 LEFT JOIN {{ ref('pit_customer') }} pc ON pc.HK_CUSTOMER = hc.HK_CUSTOMER AND pc.AS_OF_DATE = o.ORDER_MONTH
 LEFT JOIN {{ ref('hub_supplier') }} hs ON hs.HK_SUPPLIER = b.HK_SUPPLIER
 LEFT JOIN {{ ref('pit_supplier') }} ps ON ps.HK_SUPPLIER = b.HK_SUPPLIER AND ps.AS_OF_DATE = o.ORDER_MONTH

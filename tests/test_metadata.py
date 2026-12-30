@@ -63,6 +63,10 @@ def test_committed_files_are_up_to_date():
     ("entities/orders.yml", "references: customer}", "references: customer}\n  - {name: x, expression: 1=1, every_parent: true}", "'every_parent' is only used with 'foreign_key'"),
     ("platform.yml", "raw: RAW_{source}", "raw: raw data", "platform.yml"),
     ("platform.yml", "raw: RAW_{source}", "raw: RAW", "platform.yml"),
+    ("entities/customer.yml", "system: TPCH", "system: TPHC", "'TPHC' is not in metadata/sources.yml. Did you mean 'TPCH'?"),
+    ("sources.yml", "key: TPC,", "key: TPCH,", "sources.yml:5: sources.TPCH.key: 'TPCH' is not valid; expected three capital letters"),
+    ("sources.yml", "  TPCH:", "  CRM: {key: TPC, description: x}\n  TPCH:", "key 'TPC' is already used by CRM"),
+    ("entities/lineitem.yml", "line_number: l_linenumber", "source_key: l_linenumber", "'source_key' is reserved"),
     ("entities/customer.yml", "system: TPCH", "system: VAULT", "raw schema 'RAW_VAULT' is already the raw_vault schema"),
 ])
 def test_bad_metadata_stops_the_build(project, capsys, file, old, new, expected):
@@ -87,7 +91,7 @@ def test_new_entity_needs_only_a_yaml_file(project):
 entity: promo
 description: Promotions
 pipeline: sdg_monthly_load
-source: {system: CRM, path: "{period}/promo.csv", format: csv_utf8}
+source: {system: TPCH, path: "{period}/promo.csv", format: csv_utf8}
 target: {table: PROMO}
 load: {type: incremental}
 columns:
@@ -109,6 +113,7 @@ checks:
 
 
 def test_second_source_may_use_the_same_table_name(project):
+    edit(project, "sources.yml", "  TPCH:", "  CRM: {key: CRM, description: Customer relations}\n  TPCH:")
     text = (project / "metadata/entities/customer.yml").read_text()
     crm = (text.replace("entity: customer", "entity: crm_customer").replace("system: TPCH", "system: CRM")
            .replace("pipeline: sdg_monthly_load", "pipeline: crm_load").replace("{period}/customer.csv", "crm/{period}/customer.csv")
@@ -124,6 +129,16 @@ def test_second_source_may_use_the_same_table_name(project):
     assert "source('raw_crm', 'CUSTOMER')" in files["dbt/models/generated/staging/base_crm_customer.sql"]
     sources = yaml.safe_load(files["dbt/models/generated/staging/_sources.yml"])["sources"]
     assert [(s["schema"], len(s["tables"])) for s in sources] == [("RAW_CRM", 1), ("RAW_TPCH", 8)]
+    # Both feed one hub, and the source key keeps customer 1 of each system apart.
+    hub = files["dbt/models/generated/raw_vault/hub_customer.sql"]
+    assert 'src_nk=["SOURCE_KEY", "CUSTOMER_KEY"]' in hub and '"stg_crm_customer"' in hub and '"stg_customer"' in hub
+    for entity, key in (("crm_customer", "CRM"), ("customer", "TPC")):
+        assert f"'{key}' AS SOURCE_KEY" in files[f"dbt/models/generated/staging/base_{entity}.sql"]
+        stage = files[f"dbt/models/generated/staging/stg_{entity}.sql"]
+        assert "\"HK_CUSTOMER\": ['SOURCE_KEY', 'CUSTOMER_KEY']" in stage
+        assert "\"LK_CUSTOMER_NATION\": ['SOURCE_KEY', 'CUSTOMER_KEY', 'NATION_KEY']" in stage
+    ref = files["dbt/models/generated/raw_vault/ref_source.sql"]
+    assert re.findall(r"'(\w{3})' AS SOURCE_KEY", ref) == ["CRM", "TPC"] and "tags=['crm_load', 'sdg_monthly_load', 'ref']" in ref
     # The vault still shares one namespace: the build refuses a repeated satellite name instead of mixing two sources.
     (project / "metadata/entities/crm_customer.yml").write_text(crm.replace("customer_crm: {hub", "customer: {hub"))
     with pytest.raises(MetadataError, match="satellite 'customer' is already defined"):

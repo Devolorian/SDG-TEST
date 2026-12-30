@@ -1,0 +1,5 @@
+# Source systems. An entity names its system in source.system; the build turns this list into RAW_VAULT.REF_SOURCE.
+# The key is stored in every hub and is part of its hash, so number 1 of two systems stays two records.
+# Never change a key once data is loaded: every hub and link hash would change.
+sources:
+  TPCH: {key: TPC, description: "Sales, stock and supplier data in the TPC-H layout, monthly CSV files"}

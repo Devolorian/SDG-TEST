@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Source systems and their keys",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["sources"],
+  "properties": {
+    "sources": {
+      "type": "object", "minProperties": 1, "propertyNames": {"pattern": "^[A-Z][A-Z0-9_]*$"},
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false, "required": ["key", "description"],
+        "properties": {
+          "key": {"type": "string", "pattern": "^[A-Z]{3}$", "description": "Stored in every hub and part of its hash"},
+          "description": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  }
+}

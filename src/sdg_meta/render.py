@@ -95,17 +95,19 @@ def _checks(entity: dict, meta: Metadata) -> list[dict]:
 
 
 def _staging(entity: dict) -> tuple[dict, dict]:
-    """Uniform key columns for the hubs and links, and the hashes AutomateDV should add."""
+    """Uniform key columns for the hubs and links, and the hashes AutomateDV should add.
+
+    Every hub and link hash starts with the source key, so equal numbers from two systems do not become one record."""
     vault, columns = entity["vault"], {c["name"]: c for c in entity["columns"]}
     key_columns, hashed = {}, {}
     for hub, cols in vault["hubs"].items():
         names = hub_key_names(hub, cols)
         key_columns.update({n: columns[c] for n, c in zip(names, cols)})
-        hashed[f"HK_{hub.upper()}"] = [n.upper() for n in names]
+        hashed[f"HK_{hub.upper()}"] = ["SOURCE_KEY"] + [n.upper() for n in names]
     for link, spec in vault.get("links", {}).items():
         dep = spec.get("dependent_keys", {})
         key_columns.update({n: columns[c] for n, c in dep.items()})
-        hashed[f"LK_{link.upper()}"] = [
+        hashed[f"LK_{link.upper()}"] = ["SOURCE_KEY"] + [
             n.upper() for h in spec["hubs"] for n in hub_key_names(h, vault["hubs"][h])] + [n.upper() for n in dep]
     for sat, spec in vault.get("satellites", {}).items():
         hashed[f"HD_{sat.upper()}"] = {"is_hashdiff": True, "columns": [c.upper() for c in satellite_columns(entity, spec)]}
@@ -119,7 +121,7 @@ def _vault_models(entities: list[dict]) -> dict[str, tuple[str, dict, list[str]]
     for e in entities:
         stage, vault, columns = f"stg_{e['entity']}", e["vault"], e["columns"]
         for hub, cols in vault["hubs"].items():
-            args = {"src_pk": f"HK_{hub.upper()}", "src_nk": [n.upper() for n in hub_key_names(hub, cols)]}
+            args = {"src_pk": f"HK_{hub.upper()}", "src_nk": ["SOURCE_KEY"] + [n.upper() for n in hub_key_names(hub, cols)]}
             models.setdefault(f"hub_{hub}", ("hub", args, []))[2].append(stage)
         for link, spec in vault.get("links", {}).items():
             args = {"src_pk": f"LK_{link.upper()}", "src_fk": [f"HK_{h.upper()}" for h in spec["hubs"]]}
@@ -156,8 +158,20 @@ def _descriptions(entities: list[dict]) -> tuple[dict[str, str], dict[str, str]]
             parent = f"hub_{spec['hub']}" if "hub" in spec else f"link_{spec['link']}"
             vault[f"sat_{sat}"] = f"Satellite of {parent}, one row per change. {text}"
     for hub, names in sources.items():
-        vault[f"hub_{hub}"] = f"Hub with the unique business keys of {hub.replace('_', ' ')}, collected from: {', '.join(names)}"
+        vault[f"hub_{hub}"] = f"Hub with the unique business keys of {hub.replace('_', ' ')} in each source system, collected from: {', '.join(names)}"
     return staging, dict(sorted(vault.items()))
+
+
+SOURCE_COLUMNS = [
+    {"name": "SOURCE_KEY", "description": "Three-letter key of the source system; every hub has it", "tests": "[unique, not_null]"},
+    {"name": "SOURCE_SYSTEM", "description": "Name of the source system, the first part of RECORD_SOURCE", "tests": "[unique, not_null]"},
+    {"name": "DESCRIPTION", "description": "What the source delivers", "tests": ""},
+    {"name": "RAW_SCHEMA", "description": "Schema with the source's files as delivered", "tests": ""},
+]
+HUB_SOURCE_KEY = {
+    "name": "SOURCE_KEY", "description": "Source system the key belongs to, see REF_SOURCE. Part of the hash key",
+    "tests": "[not_null, {relationships: {arguments: {to: \"ref('ref_source')\", field: SOURCE_KEY}}}]",
+}
 
 
 def _raw_schemas(platform: dict, entities: list[dict]) -> dict[str, str]:
@@ -233,7 +247,7 @@ def render(meta: Metadata, env_name: str) -> dict[str, str]:
             tags = [pname, name]
             key_columns, hashed = _staging(e)
             put(f"dbt/models/generated/staging/base_{name}.sql", "base.sql", origin, e=e, raw_schema=schema, key_columns=key_columns,
-                record_source=f"{e['source']['system']}.{e['target']['table']}", tags=_py(tags))
+                source_key=meta.sources[e["source"]["system"]]["key"], record_source=f"{e['source']['system']}.{e['target']['table']}", tags=_py(tags))
             put(f"dbt/models/generated/staging/stg_{name}.sql", "stage.sql", origin, e=e, hashed=_hashes(hashed), tags=_py(tags))
 
         order = [(p, e["entity"], "check") for e in entities for p in dependencies(e) if p not in e.get("depends_on", [])]
@@ -248,8 +262,13 @@ def render(meta: Metadata, env_name: str) -> dict[str, str]:
     entities = [meta.entities[n] for n in sorted(meta.entities)]
     put("dbt/models/generated/staging/_sources.yml", "sources.yml", "metadata/entities", entities=entities,
         raw_schemas=_raw_schemas(platform, entities))
-    for folder, descriptions in zip(("staging", "raw_vault"), _descriptions(entities)):
-        put(f"dbt/models/generated/{folder}/_models.yml", "models.yml", "metadata/entities", descriptions=descriptions)
+    staging, vault = _descriptions(entities)
+    vault["ref_source"] = "Reference table of the source systems, one row per system, from metadata/sources.yml"
+    columns = {name: [HUB_SOURCE_KEY] for name in vault if name.startswith("hub_")} | {"ref_source": SOURCE_COLUMNS}
+    for folder, descriptions in (("staging", staging), ("raw_vault", vault)):
+        put(f"dbt/models/generated/{folder}/_models.yml", "models.yml", "metadata/entities", descriptions=descriptions, columns=columns)
+    put("dbt/models/generated/raw_vault/ref_source.sql", "ref_source.sql", "metadata/sources.yml", tags=_py([*sorted(entity_pipes), "ref"]), sources=[
+        {"system": s, "raw_schema": platform["schemas"]["raw"].replace("{source}", s), **spec} for s, spec in sorted(meta.sources.items())])
     for model, (macro, args, stages) in _vault_models(entities).items():
         owners = [s.removeprefix("stg_") for s in stages]
         pipes = sorted(p for p, names in entity_pipes.items() if names & set(owners))

@@ -68,6 +68,7 @@ class Metadata:
     platform: dict
     pipelines: dict[str, dict]
     entities: dict[str, dict]  # enabled entities only
+    sources: dict[str, dict]   # source system -> key and description
     disabled: list[str] = field(default_factory=list)
     env: dict = field(default_factory=dict)      # set while rendering
     period: str = ""                            # set while rendering
@@ -121,6 +122,8 @@ def _schema_problems(doc: Document, schema: dict) -> list[str]:
                 need = "one of string, integer, date, timestamp, boolean, decimal(precision,scale)"
             elif "period" in pattern:
                 need = "a relative path that contains {period}"
+            elif pattern == "^[A-Z]{3}$":
+                need = "three capital letters"
             else:
                 need = f"text matching {pattern}"
             out.append(doc.problem(path, f"'{err.instance}' is not valid; expected {need}"))
@@ -130,7 +133,7 @@ def _schema_problems(doc: Document, schema: dict) -> list[str]:
     return list(dict.fromkeys(out))
 
 
-def _entity_problems(doc: Document, docs: dict[str, Document], pipelines: dict, platform: dict) -> list[str]:
+def _entity_problems(doc: Document, docs: dict[str, Document], pipelines: dict, platform: dict, sources: dict) -> list[str]:
     e, out = doc.data, []
     say = lambda path, msg: out.append(doc.problem(path, msg))  # noqa: E731
     names = [c["name"] for c in e["columns"]]
@@ -155,6 +158,8 @@ def _entity_problems(doc: Document, docs: dict[str, Document], pipelines: dict, 
         say(["source", "path"], f"'{path}' must be a relative path with {{period}} as its only placeholder")
     if e["pipeline"] not in pipelines:
         say(["pipeline"], f"pipeline '{e['pipeline']}' does not exist.{_hint(e['pipeline'], pipelines)}")
+    if e["source"]["system"] not in sources:
+        say(["source", "system"], f"'{e['source']['system']}' is not in metadata/sources.yml.{_hint(e['source']['system'], sources)}")
     others = {name: layer for layer, name in platform["schemas"].items() if layer != "raw"}
     if raw_schema(platform, e) in others:  # for example RAW_{source} with the system VAULT
         say(["source", "system"], f"raw schema '{raw_schema(platform, e)}' is already the {others[raw_schema(platform, e)]} schema in platform.yml")
@@ -195,7 +200,13 @@ def _entity_problems(doc: Document, docs: dict[str, Document], pipelines: dict, 
         if not satellite_columns(e, spec):
             say(at, "no columns are left for the satellite after removing the parent's key")
 
-    generated = {"record_source", "load_datetime", "effective_from"} | {f"hk_{h}" for h in hubs}
+    vault_keys = [(["vault", "hubs", h], n) for h, cols in hubs.items() for n in hub_key_names(h, cols)]
+    vault_keys += [(["vault", "links", k, "dependent_keys", d], d) for k, spec in links.items() for d in spec.get("dependent_keys", {})]
+    for at, name in vault_keys:
+        if name == "source_key":
+            say(at, "'source_key' is reserved for the key of the source system; use another name")
+
+    generated = {"source_key", "record_source", "load_datetime", "effective_from"} | {f"hk_{h}" for h in hubs}
     generated |= {f"lk_{k}" for k in links} | {f"hd_{s}" for s in sats}
     generated |= {name for h, cols in hubs.items() for name in hub_key_names(h, cols)}
     generated |= {k for spec in links.values() for k in spec.get("dependent_keys", {})}
@@ -320,7 +331,7 @@ def dependencies(entity: dict) -> list[str]:
 def load(root: Path) -> Metadata:
     folder = root / "metadata"
     problems: list[str] = []
-    schemas = {k: json.loads((folder / "schema" / f"{k}.schema.json").read_text()) for k in ("platform", "pipeline", "entity")}
+    schemas = {k: json.loads((folder / "schema" / f"{k}.schema.json").read_text()) for k in ("platform", "sources", "pipeline", "entity")}
 
     def read_all(paths, kind):
         docs = []
@@ -337,6 +348,7 @@ def load(root: Path) -> Metadata:
     for path in sorted(folder.rglob("*.yaml")):
         problems.append(f"{path.relative_to(root)}: rename the file to end in .yml")
     platform = read_all([folder / "platform.yml"], "platform")
+    sources = read_all([folder / "sources.yml"], "sources")
     pipelines = read_all(sorted((folder / "pipelines").glob("*.yml")), "pipeline")
     entities = read_all(sorted((folder / "entities").glob("*.yml")), "entity")
     if not list((folder / "entities").glob("*.yml")):
@@ -344,6 +356,11 @@ def load(root: Path) -> Metadata:
     if problems:  # Rules across files only make sense once every file has the right shape.
         raise MetadataError(problems)
 
+    systems = sources[0].data["sources"]
+    owner: dict[str, str] = {}
+    for system, spec in systems.items():
+        if owner.setdefault(spec["key"], system) != system:
+            problems.append(sources[0].problem(["sources", system, "key"], f"key '{spec['key']}' is already used by {owner[spec['key']]}"))
     for doc in pipelines:
         if doc.path.stem != doc.data["pipeline"]:
             problems.append(doc.problem(["pipeline"], f"'{doc.data['pipeline']}' must match the file name '{doc.path.stem}.yml'"))
@@ -353,7 +370,7 @@ def load(root: Path) -> Metadata:
     by_name = {d.path.stem: d for d in entities}
     enabled = [d for d in entities if d.data.get("enabled", True)]
     for doc in entities:
-        problems.extend(_entity_problems(doc, by_name, pipes, platform[0].data) if doc in enabled else [])
+        problems.extend(_entity_problems(doc, by_name, pipes, platform[0].data, systems) if doc in enabled else [])
     problems.extend(_shared_problems(enabled))
     in_archive: dict[tuple, str] = {}
     for doc in enabled:
@@ -369,5 +386,5 @@ def load(root: Path) -> Metadata:
             problems.append(f"metadata/entities: entities depend on each other in a circle: {' -> '.join(err.args[1])}")
     if problems:
         raise MetadataError(problems)
-    return Metadata(platform[0].data, pipes, {d.data["entity"]: d.data for d in enabled},
+    return Metadata(platform[0].data, pipes, {d.data["entity"]: d.data for d in enabled}, systems,
                     [d.data["entity"] for d in entities if d not in enabled])

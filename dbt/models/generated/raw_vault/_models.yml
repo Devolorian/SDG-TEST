@@ -3,17 +3,41 @@
 version: 2
 models:
   - name: hub_customer
-    description: "Hub with the unique business keys of customer, collected from: customer, orders"
+    description: "Hub with the unique business keys of customer in each source system, collected from: customer, orders"
+    columns:
+      - name: SOURCE_KEY
+        description: "Source system the key belongs to, see REF_SOURCE. Part of the hash key"
+        data_tests: [not_null, {relationships: {arguments: {to: "ref('ref_source')", field: SOURCE_KEY}}}]
   - name: hub_nation
-    description: "Hub with the unique business keys of nation, collected from: customer, nation, supplier"
+    description: "Hub with the unique business keys of nation in each source system, collected from: customer, nation, supplier"
+    columns:
+      - name: SOURCE_KEY
+        description: "Source system the key belongs to, see REF_SOURCE. Part of the hash key"
+        data_tests: [not_null, {relationships: {arguments: {to: "ref('ref_source')", field: SOURCE_KEY}}}]
   - name: hub_order
-    description: "Hub with the unique business keys of order, collected from: lineitem, orders"
+    description: "Hub with the unique business keys of order in each source system, collected from: lineitem, orders"
+    columns:
+      - name: SOURCE_KEY
+        description: "Source system the key belongs to, see REF_SOURCE. Part of the hash key"
+        data_tests: [not_null, {relationships: {arguments: {to: "ref('ref_source')", field: SOURCE_KEY}}}]
   - name: hub_part
-    description: "Hub with the unique business keys of part, collected from: lineitem, part, partsupp"
+    description: "Hub with the unique business keys of part in each source system, collected from: lineitem, part, partsupp"
+    columns:
+      - name: SOURCE_KEY
+        description: "Source system the key belongs to, see REF_SOURCE. Part of the hash key"
+        data_tests: [not_null, {relationships: {arguments: {to: "ref('ref_source')", field: SOURCE_KEY}}}]
   - name: hub_region
-    description: "Hub with the unique business keys of region, collected from: nation, region"
+    description: "Hub with the unique business keys of region in each source system, collected from: nation, region"
+    columns:
+      - name: SOURCE_KEY
+        description: "Source system the key belongs to, see REF_SOURCE. Part of the hash key"
+        data_tests: [not_null, {relationships: {arguments: {to: "ref('ref_source')", field: SOURCE_KEY}}}]
   - name: hub_supplier
-    description: "Hub with the unique business keys of supplier, collected from: lineitem, partsupp, supplier"
+    description: "Hub with the unique business keys of supplier in each source system, collected from: lineitem, partsupp, supplier"
+    columns:
+      - name: SOURCE_KEY
+        description: "Source system the key belongs to, see REF_SOURCE. Part of the hash key"
+        data_tests: [not_null, {relationships: {arguments: {to: "ref('ref_source')", field: SOURCE_KEY}}}]
   - name: link_customer_nation
     description: "Link between customer, nation; one row per combination"
   - name: link_nation_region
@@ -42,3 +66,16 @@ models:
     description: "Satellite of hub_region, one row per change. Commercial regions"
   - name: sat_supplier
     description: "Satellite of hub_supplier, one row per change. Suppliers with their country and account balance"
+  - name: ref_source
+    description: "Reference table of the source systems, one row per system, from metadata/sources.yml"
+    columns:
+      - name: SOURCE_KEY
+        description: "Three-letter key of the source system; every hub has it"
+        data_tests: [unique, not_null]
+      - name: SOURCE_SYSTEM
+        description: "Name of the source system, the first part of RECORD_SOURCE"
+        data_tests: [unique, not_null]
+      - name: DESCRIPTION
+        description: "What the source delivers"
+      - name: RAW_SCHEMA
+        description: "Schema with the source\u0027s files as delivered"

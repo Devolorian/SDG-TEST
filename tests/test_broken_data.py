@@ -343,3 +343,15 @@ def test_wrong_value_loaded_then_corrected_file_for_the_same_month(vault):
     assert overlaps == [(0,)]
     touched = vault.query("SELECT CUSTOMER_KEY, VALID_FROM = '2026-01-01', CREATED_AT < UPDATED_AT FROM SDG_DEV.MART.DIM_CUSTOMER WHERE RUN_ID = 'run_3'")
     assert touched == [(int(key), True, True)]  # the correction changed this one row and kept its CREATED_AT
+
+
+@needs_dbt
+def test_same_customer_number_in_a_second_source_does_not_double_sales(vault):
+    dec = sample(DEC)
+    vault.deliver(dec)
+    vault.run(DEC)
+    # The hub as it looks once another system has delivered customers with the same numbers.
+    vault.query("INSERT INTO SDG_DEV.RAW_VAULT.HUB_CUSTOMER (HK_CUSTOMER, SOURCE_KEY, CUSTOMER_KEY, LOAD_DATETIME, RECORD_SOURCE) "
+                "SELECT MD5_BINARY('CRM' || CUSTOMER_KEY), 'CRM', CUSTOMER_KEY, LOAD_DATETIME, 'CRM.CUSTOMER' FROM SDG_DEV.RAW_VAULT.HUB_CUSTOMER")
+    vault.server.dbt(DEC, "run_2", "--select", "fact_sales")
+    assert vault.query("SELECT COUNT(*) FROM SDG_DEV.MART.FACT_SALES") == [(len(dec["lineitem"]) - 1,)]

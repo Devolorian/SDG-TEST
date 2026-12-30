@@ -3,7 +3,7 @@
 
 {{ automate_dv.hub(
     src_pk="HK_CUSTOMER",
-    src_nk=["CUSTOMER_KEY"],
+    src_nk=["SOURCE_KEY", "CUSTOMER_KEY"],
     src_ldts="LOAD_DATETIME",
     src_source="RECORD_SOURCE",
     source_model=["stg_customer", "stg_orders"]

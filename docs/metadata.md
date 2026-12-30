@@ -6,6 +6,7 @@ One YAML file describes each source table. `sdg-meta` checks these files and bui
 | --- | --- | --- |
 | `metadata/platform.yml` | Environments, databases, roles, warehouses, schemas, landing zone, file formats | Connections, stage, dbt profile |
 | `metadata/pipelines/*.yml` | Schedule, retries, timeouts, parallelism, archive name | One DAG per file |
+| `metadata/sources.yml` | Source systems: three-letter key and description | `RAW_VAULT.REF_SOURCE`, `SOURCE_KEY` in the hubs and in all hub and link hashes |
 | `metadata/entities/*.yml` | File, columns and types, key, load type, hubs, links, satellites, checks | Load and check SQL, `STAGING` and `RAW_VAULT` models, a task group in the DAG |
 
 `metadata/schema/*.json` holds the rules these files must follow. The results go to `generated/` and `dbt/models/generated/`. Never edit those two folders. They are kept in Git so that a review shows what a metadata change does.
@@ -32,6 +33,7 @@ Metadata has 1 problem(s). Nothing was generated.
 | Change | Edit |
 | --- | --- |
 | Add a table | Add one file in `metadata/entities/` |
+| Add a source system | Add it to `metadata/sources.yml` with a new three-letter key, then name it in `source.system` of its tables |
 | Add a column | Add a line under `columns`; it reaches RAW, staging and the satellite. Existing keys get one new satellite version, because the hash now covers one more column |
 | Pause a table | `enabled: false`. The mart reads all eight tables, so also disable the mart models that use it |
 | Add a data check | Add a line under `checks`, with `severity: error` or `warn` |
@@ -40,6 +42,6 @@ Metadata has 1 problem(s). Nothing was generated.
 
 ## Design choices
 
-- **One raw schema per source system.** `source.system: TPCH` gives `RAW_TPCH`, with its own tables, stage and file format. A second source can deliver its own `CUSTOMER` without touching this one. The pattern `RAW_{source}` is set once in `platform.yml`. Staging, vault and satellite names are still shared: a second source needs its own entity and satellite names (`crm_customer`, `customer_crm`), and the build stops on a repeated one. Hubs join sources by key, so two systems whose key 1 means different customers also need separate hubs.
+- **One raw schema per source system.** `source.system: TPCH` gives `RAW_TPCH`, with its own tables, stage and file format. A second source can deliver its own `CUSTOMER` without touching this one. The pattern `RAW_{source}` is set once in `platform.yml`. Staging, vault and satellite names are still shared: a second source needs its own entity and satellite names (`crm_customer`, `customer_crm`), and the build stops on a repeated one. Hubs can be shared: the source key is part of their hash, so equal numbers from two systems stay apart. The mart still reads only the satellites of this source.
 - **Every table has a comment in Snowflake.** The text comes from `description` in the metadata. dbt writes it for its models (`persist_docs`), the generated SQL for RAW, CONTROL and the schemas.
 - **Snowflake details are in one place:** `snowflake.py` and the SQL templates. The metadata contains none, except for SQL conditions under `checks`.

@@ -3,7 +3,7 @@
 {{ config(materialized='view', schema='STAGING', tags=['sdg_monthly_load', 'part']) }}
 
 {%- set hashed_columns = {
-    "HK_PART": ['PART_KEY'],
+    "HK_PART": ['SOURCE_KEY', 'PART_KEY'],
     "HD_PART": {'is_hashdiff': True, 'columns': ['P_NAME', 'P_MFGR', 'P_BRAND', 'P_TYPE', 'P_SIZE', 'P_CONTAINER', 'P_RETAILPRICE', 'P_COMMENT']},
 } -%}
 

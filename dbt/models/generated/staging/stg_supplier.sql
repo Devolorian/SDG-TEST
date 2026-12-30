@@ -3,9 +3,9 @@
 {{ config(materialized='view', schema='STAGING', tags=['sdg_monthly_load', 'supplier']) }}
 
 {%- set hashed_columns = {
-    "HK_SUPPLIER": ['SUPPLIER_KEY'],
-    "HK_NATION": ['NATION_KEY'],
-    "LK_SUPPLIER_NATION": ['SUPPLIER_KEY', 'NATION_KEY'],
+    "HK_SUPPLIER": ['SOURCE_KEY', 'SUPPLIER_KEY'],
+    "HK_NATION": ['SOURCE_KEY', 'NATION_KEY'],
+    "LK_SUPPLIER_NATION": ['SOURCE_KEY', 'SUPPLIER_KEY', 'NATION_KEY'],
     "HD_SUPPLIER": {'is_hashdiff': True, 'columns': ['S_NAME', 'S_ADDRESS', 'S_NATIONKEY', 'S_PHONE', 'S_ACCTBAL', 'S_COMMENT']},
 } -%}
 

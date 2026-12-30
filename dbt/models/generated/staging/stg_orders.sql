@@ -3,9 +3,9 @@
 {{ config(materialized='view', schema='STAGING', tags=['sdg_monthly_load', 'orders']) }}
 
 {%- set hashed_columns = {
-    "HK_ORDER": ['ORDER_KEY'],
-    "HK_CUSTOMER": ['CUSTOMER_KEY'],
-    "LK_ORDER_CUSTOMER": ['ORDER_KEY', 'CUSTOMER_KEY'],
+    "HK_ORDER": ['SOURCE_KEY', 'ORDER_KEY'],
+    "HK_CUSTOMER": ['SOURCE_KEY', 'CUSTOMER_KEY'],
+    "LK_ORDER_CUSTOMER": ['SOURCE_KEY', 'ORDER_KEY', 'CUSTOMER_KEY'],
     "HD_ORDER": {'is_hashdiff': True, 'columns': ['O_CUSTKEY', 'O_ORDERSTATUS', 'O_TOTALPRICE', 'O_ORDERDATE', 'O_ORDERPRIORITY', 'O_CLERK', 'O_SHIPPRIORITY', 'O_COMMENT']},
 } -%}
 

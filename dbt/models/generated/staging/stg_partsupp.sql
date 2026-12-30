@@ -3,9 +3,9 @@
 {{ config(materialized='view', schema='STAGING', tags=['sdg_monthly_load', 'partsupp']) }}
 
 {%- set hashed_columns = {
-    "HK_PART": ['PART_KEY'],
-    "HK_SUPPLIER": ['SUPPLIER_KEY'],
-    "LK_PART_SUPPLIER": ['PART_KEY', 'SUPPLIER_KEY'],
+    "HK_PART": ['SOURCE_KEY', 'PART_KEY'],
+    "HK_SUPPLIER": ['SOURCE_KEY', 'SUPPLIER_KEY'],
+    "LK_PART_SUPPLIER": ['SOURCE_KEY', 'PART_KEY', 'SUPPLIER_KEY'],
     "HD_PART_SUPPLIER": {'is_hashdiff': True, 'columns': ['PS_AVAILQTY', 'PS_SUPPLYCOST', 'PS_COMMENT']},
 } -%}
 

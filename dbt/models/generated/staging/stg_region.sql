@@ -3,7 +3,7 @@
 {{ config(materialized='view', schema='STAGING', tags=['sdg_monthly_load', 'region']) }}
 
 {%- set hashed_columns = {
-    "HK_REGION": ['REGION_KEY'],
+    "HK_REGION": ['SOURCE_KEY', 'REGION_KEY'],
     "HD_REGION": {'is_hashdiff': True, 'columns': ['R_NAME', 'R_COMMENT']},
 } -%}
 

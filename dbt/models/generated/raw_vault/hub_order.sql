@@ -3,7 +3,7 @@
 
 {{ automate_dv.hub(
     src_pk="HK_ORDER",
-    src_nk=["ORDER_KEY"],
+    src_nk=["SOURCE_KEY", "ORDER_KEY"],
     src_ldts="LOAD_DATETIME",
     src_source="RECORD_SOURCE",
     source_model=["stg_lineitem", "stg_orders"]

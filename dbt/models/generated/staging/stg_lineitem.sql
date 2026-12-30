@@ -3,10 +3,10 @@
 {{ config(materialized='view', schema='STAGING', tags=['sdg_monthly_load', 'lineitem']) }}
 
 {%- set hashed_columns = {
-    "HK_ORDER": ['ORDER_KEY'],
-    "HK_PART": ['PART_KEY'],
-    "HK_SUPPLIER": ['SUPPLIER_KEY'],
-    "LK_ORDER_LINE": ['ORDER_KEY', 'PART_KEY', 'SUPPLIER_KEY', 'LINE_NUMBER'],
+    "HK_ORDER": ['SOURCE_KEY', 'ORDER_KEY'],
+    "HK_PART": ['SOURCE_KEY', 'PART_KEY'],
+    "HK_SUPPLIER": ['SOURCE_KEY', 'SUPPLIER_KEY'],
+    "LK_ORDER_LINE": ['SOURCE_KEY', 'ORDER_KEY', 'PART_KEY', 'SUPPLIER_KEY', 'LINE_NUMBER'],
     "HD_ORDER_LINE": {'is_hashdiff': True, 'columns': ['L_QUANTITY', 'L_EXTENDEDPRICE', 'L_DISCOUNT', 'L_TAX', 'L_RETURNFLAG', 'L_LINESTATUS', 'L_SHIPDATE', 'L_COMMITDATE', 'L_RECEIPTDATE', 'L_SHIPINSTRUCT', 'L_SHIPMODE', 'L_COMMENT']},
 } -%}
 
